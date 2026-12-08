@@ -1,0 +1,187 @@
+//! Mongo: conexión, prueba de conexión (ping) y lectura/escritura de las tres colecciones.
+
+use crate::model::{normalize_number, Account, Goal, Movement, Snapshot, COLL_ACCOUNTS, COLL_GOALS, COLL_MOVEMENTS};
+use futures_util::TryStreamExt;
+use mongodb::bson::{self, doc, Bson, Document};
+use mongodb::error::ErrorKind;
+use mongodb::options::{ClientOptions, ReplaceOptions};
+use mongodb::{Client, Database};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::{Map, Value};
+use std::time::{Duration, Instant};
+
+pub const TIMEOUT: Duration = Duration::from_secs(8);
+
+pub async fn connect(uri: &str, db: &str) -> Result<Database, String> {
+    let mut opts = ClientOptions::parse(uri).await.map_err(|e| describe(&e))?;
+    opts.server_selection_timeout = Some(TIMEOUT);
+    opts.connect_timeout = Some(TIMEOUT);
+    opts.app_name = Some("AlphaSavings".into());
+    let client = Client::with_options(opts).map_err(|e| describe(&e))?;
+    Ok(client.database(db))
+}
+
+/// Latencia de un `ping` en ms, o el motivo del error en palabras simples.
+pub async fn ping(db: &Database) -> Result<u64, String> {
+    let t0 = Instant::now();
+    tokio::time::timeout(TIMEOUT * 2, db.run_command(doc! { "ping": 1 }))
+        .await
+        .map_err(|_| "Mongo no respondió a tiempo".to_string())?
+        .map_err(|e| describe(&e))?;
+    Ok(t0.elapsed().as_millis() as u64)
+}
+
+/// Prueba una URI desde cero (sin tocar la conexión en uso).
+pub async fn test_uri(uri: &str, db: &str) -> Result<u64, String> {
+    let d = connect(uri, db).await?;
+    ping(&d).await
+}
+
+/// El error del driver, en palabras: usuario/contraseña, DNS, IP no permitida, tiempo agotado o URI mal escrita.
+pub fn describe(e: &mongodb::error::Error) -> String {
+    let msg = e.to_string();
+    match e.kind.as_ref() {
+        ErrorKind::Authentication { .. } => "usuario o contraseña de Mongo rechazados".into(),
+        ErrorKind::DnsResolve { .. } => "no se pudo resolver el cluster (DNS): revisá la dirección o la conexión a internet".into(),
+        ErrorKind::InvalidArgument { message, .. } => format!("la URI no es válida: {}", short(message)),
+        ErrorKind::ServerSelection { .. } => classify_selection(&msg),
+        _ if msg.contains("auth") || msg.contains("Authentication") => "usuario o contraseña de Mongo rechazados".into(),
+        _ => short(&msg),
+    }
+}
+
+/// Atlas corta el TLS a las IP fuera de su lista de acceso: el driver lo ve como servidores que no responden.
+pub fn classify_selection(msg: &str) -> String {
+    let m = msg.to_lowercase();
+    if ["tls", "handshake", "connection reset", "closed", "forcibly", "eof"].iter().any(|k| m.contains(k)) {
+        "Atlas no acepta esta IP (agregala en Network Access)".into()
+    } else if m.contains("dns") || m.contains("resolve") || m.contains("no such host") {
+        "no se pudo resolver el cluster (DNS)".into()
+    } else {
+        "Mongo no respondió a tiempo".into()
+    }
+}
+
+fn short(s: &str) -> String {
+    let s = s.trim();
+    if s.chars().count() > 160 { format!("{}…", s.chars().take(160).collect::<String>()) } else { s.into() }
+}
+
+/// Documento de Mongo → JSON del modelo (enteros guardados como Double pasan a entero).
+pub fn bson_to_json(b: &Bson) -> Value {
+    match b {
+        Bson::Double(d) => normalize_number(*d),
+        Bson::Int32(i) => Value::from(*i as i64),
+        Bson::Int64(i) => Value::from(*i),
+        Bson::String(s) => Value::String(s.clone()),
+        Bson::Boolean(v) => Value::Bool(*v),
+        Bson::Null | Bson::Undefined => Value::Null,
+        Bson::Array(a) => Value::Array(a.iter().map(bson_to_json).collect()),
+        Bson::Document(d) => Value::Object(d.iter().map(|(k, v)| (k.clone(), bson_to_json(v))).collect::<Map<_, _>>()),
+        Bson::DateTime(t) => Value::from(t.timestamp_millis()),
+        Bson::ObjectId(o) => Value::String(o.to_hex()),
+        Bson::Decimal128(d) => d.to_string().parse::<f64>().map(normalize_number).unwrap_or(Value::Null),
+        other => Value::String(other.to_string()),
+    }
+}
+
+/// Lo leído de una colección: lo que se entendió y los ids de lo que no (eso no se pisa nunca).
+pub struct Read<T> {
+    pub items: Vec<T>,
+    pub unreadable: Vec<String>,
+}
+
+pub fn decode_docs<T: DeserializeOwned>(docs: Vec<Document>) -> Read<T> {
+    let mut out = Read { items: vec![], unreadable: vec![] };
+    for mut d in docs {
+        let id = d.get("_id").map(|v| match v {
+            Bson::String(s) => s.clone(),
+            other => other.to_string(),
+        });
+        d.remove("_id");
+        match serde_json::from_value::<T>(bson_to_json(&Bson::Document(d))) {
+            Ok(x) => out.items.push(x),
+            Err(e) => {
+                eprintln!("[sync] no se pudo leer {id:?}: {e}");
+                if let Some(id) = id {
+                    out.unreadable.push(id);
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn encode_doc<T: Serialize>(id: &str, item: &T) -> Result<Document, String> {
+    let mut d = bson::to_document(item).map_err(|e| e.to_string())?;
+    d.insert("_id", id);
+    Ok(d)
+}
+
+async fn read_coll<T: DeserializeOwned + Send + Sync>(db: &Database, name: &str) -> Result<Read<T>, String> {
+    let docs: Vec<Document> = db.collection::<Document>(name).find(doc! {}).await.map_err(|e| describe(&e))?.try_collect().await.map_err(|e| describe(&e))?;
+    Ok(decode_docs(docs))
+}
+
+pub struct Remote {
+    pub snap: Snapshot,
+    pub unreadable: Vec<String>,
+}
+
+pub async fn read_all(db: &Database) -> Result<Remote, String> {
+    let a = read_coll::<Account>(db, COLL_ACCOUNTS).await?;
+    let m = read_coll::<Movement>(db, COLL_MOVEMENTS).await?;
+    let g = read_coll::<Goal>(db, COLL_GOALS).await?;
+    let mut unreadable = a.unreadable;
+    unreadable.extend(m.unreadable);
+    unreadable.extend(g.unreadable);
+    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items }, unreadable })
+}
+
+/// Sube cada cosa con ReplaceOne + upsert (`_id` = id).
+pub async fn push<T: Serialize + crate::model::Synced>(db: &Database, coll: &str, items: &[T]) -> Result<(), String> {
+    let c = db.collection::<Document>(coll);
+    for x in items {
+        let d = encode_doc(x.id(), x)?;
+        c.replace_one(doc! { "_id": x.id() }, d).with_options(ReplaceOptions::builder().upsert(true).build()).await.map_err(|e| describe(&e))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_numbers_written_by_node_and_skips_bad_docs() {
+        let docs = vec![
+            doc! { "_id": "a", "id": "a", "bank": "BROU", "currency": "USD", "createdAt": 1796694530225.0_f64, "updatedAt": 1796694608213_i64, "deleted": false, "rate": 4_i32 },
+            doc! { "_id": "b", "id": "b", "bank": 5_i32 },
+        ];
+        let r = decode_docs::<Account>(docs);
+        assert_eq!(r.items.len(), 1);
+        let a = &r.items[0];
+        assert_eq!(a.created_at, 1796694530225);
+        assert_eq!(a.updated_at, 1796694608213);
+        assert_eq!(a.rate, 4.0);
+        assert_eq!(a.kind, "SAVINGS");
+        assert_eq!(r.unreadable, vec!["b".to_string()]);
+    }
+
+    #[test]
+    fn writes_longs_as_int64_and_amounts_as_double() {
+        let m: Movement = serde_json::from_value(serde_json::json!({ "id": "m", "accountId": "a", "amount": 1000.0, "kind": "IN", "at": 1796694530225_i64, "updatedAt": 1796694530225_i64 })).unwrap();
+        let d = encode_doc("m", &m).unwrap();
+        assert_eq!(d.get("_id"), Some(&Bson::String("m".into())));
+        assert!(matches!(d.get("at"), Some(Bson::Int64(_))));
+        assert!(matches!(d.get("amount"), Some(Bson::Double(_))));
+        assert_eq!(d.get("note"), Some(&Bson::String(String::new())));
+    }
+
+    #[test]
+    fn selection_errors_in_plain_words() {
+        assert!(classify_selection("Server selection timeout: ... TLS handshake eof").contains("IP"));
+        assert!(classify_selection("Server selection timeout: No available servers").contains("a tiempo"));
+    }
+}

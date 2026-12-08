@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- AlphaSavings: tres pilas de ahorro que crecen y una moneda arriba.
+       Fondo #12372A · barras #3DDC97 · moneda #F2C14E (aro interior #C9962B). -->
+  <rect width="1024" height="1024" rx="224" fill="#12372A"/>
+  <rect x="222" y="580" width="160" height="220" rx="40" fill="#3DDC97"/>
+  <rect x="432" y="450" width="160" height="350" rx="40" fill="#3DDC97"/>
+  <rect x="642" y="320" width="160" height="480" rx="40" fill="#3DDC97"/>
+  <circle cx="722" cy="186" r="96" fill="#F2C14E"/>
+  <circle cx="722" cy="186" r="56" fill="none" stroke="#C9962B" stroke-width="18"/>
+</svg>

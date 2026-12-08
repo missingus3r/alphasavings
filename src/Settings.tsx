@@ -1,0 +1,141 @@
+import { invoke } from "@tauri-apps/api/core";
+import { createSignal, For, onMount, Show } from "solid-js";
+import * as c from "./calc";
+import { rate, status, syncNow, toast, usd } from "./store";
+import { applyTheme, savedTheme, THEMES } from "./themes";
+import { syncLabel } from "./TitleBar";
+
+interface DbConfig { uri: string | null; masked: string | null; source: "app" | "dashboard" | "none"; db: string }
+interface Probe { ok: boolean; ms: number | null; error: string | null }
+
+const SOURCE: Record<DbConfig["source"], string> = {
+  app: "guardada en esta app",
+  dashboard: "la del System Dashboard (financesMongoUri)",
+  none: "ninguna: escribila abajo",
+};
+
+function Connection() {
+  const [cfg, setCfg] = createSignal<DbConfig | null>(null);
+  const [uri, setUri] = createSignal("");
+  const [show, setShow] = createSignal(false);
+  const [busy, setBusy] = createSignal<"" | "test" | "save">("");
+  const [result, setResult] = createSignal<Probe | null>(null);
+  const load = async () => {
+    const d = await invoke<DbConfig>("db_config");
+    setCfg(d);
+    setUri(d.uri ?? "");
+  };
+  onMount(load);
+  const edited = () => uri().trim() !== (cfg()?.uri ?? "");
+  const test = async () => {
+    setBusy("test");
+    setResult(null);
+    try {
+      setResult(await invoke<Probe>("test_connection", { uri: edited() ? uri() : null }));
+    } finally {
+      setBusy("");
+    }
+  };
+  const save = async (value: string) => {
+    setBusy("save");
+    setResult(null);
+    try {
+      const p = await invoke<Probe>("save_uri", { uri: value });
+      setResult(p);
+      if (p.ok) {
+        toast(value.trim() ? "URI guardada: sincronizando" : "Se vuelve a usar la del System Dashboard");
+        await load();
+        setShow(false);
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <section class="card settings-block">
+      <h3>Conexión con la base</h3>
+      <p class="muted">
+        Base <b>{cfg()?.db ?? "ahorros"}</b> en Mongo, la misma que usa el celular. URI en uso: {SOURCE[cfg()?.source ?? "none"]}.
+        Si la URI trae otro nombre de base, igual se usa <b>{cfg()?.db ?? "ahorros"}</b>.
+      </p>
+      <div class="uri-row">
+        <input
+          type="text"
+          class="num uri"
+          spellcheck={false}
+          readOnly={!show()}
+          value={show() ? uri() : c.maskUri(uri())}
+          onInput={(e) => setUri(e.currentTarget.value)}
+          onFocus={() => !show() && setShow(true)}
+          placeholder="mongodb+srv://<usuario>:<contraseña>@<cluster>.mongodb.net/"
+          aria-label="URI de Mongo"
+        />
+        <button type="button" class="btn eye" classList={{ on: show() }} title={show() ? "Ocultar la contraseña" : "Ver y editar la URI"} onClick={() => setShow(!show())}>
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z" />
+            <circle cx="8" cy="8" r="2.2" />
+            <Show when={show()}><path d="M2 2l12 12" /></Show>
+          </svg>
+        </button>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" disabled={!!busy()} onClick={test}>{busy() === "test" ? "Probando…" : "Probar conexión"}</button>
+        <button type="button" class="btn primary" disabled={!!busy() || !uri().trim()} onClick={() => save(uri())}>{busy() === "save" ? "Conectando…" : "Guardar y conectar"}</button>
+        <Show when={cfg()?.source === "app"}>
+          <button type="button" class="btn ghost" disabled={!!busy()} onClick={() => save("")}>Usar la del System Dashboard</button>
+        </Show>
+      </div>
+      <Show when={result()}>
+        {(r) => (
+          <p class="probe" classList={{ ok: r().ok, bad: !r().ok }}>
+            {r().ok ? (r().ms !== null ? `Conexión OK · ${r().ms} ms` : "Listo") : `No conecta: ${r().error}`}
+          </p>
+        )}
+      </Show>
+      <div class="sync-row">
+        <span class={`sync ${status().state}`}><i />{syncLabel()}</span>
+        <button type="button" class="btn" onClick={() => syncNow()}>Sincronizar ahora</button>
+      </div>
+      <small class="muted">Se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar. Los datos se guardan primero en esta PC, así que funciona sin conexión.</small>
+    </section>
+  );
+}
+
+export function Settings() {
+  const [theme, setTheme] = createSignal(savedTheme());
+  const pick = (id: string) => {
+    setTheme(id);
+    applyTheme(id);
+  };
+  return (
+    <div class="settings">
+      <section class="card settings-block">
+        <h3>Tema</h3>
+        <div class="themes">
+          <For each={THEMES}>
+            {(t) => (
+              <button type="button" class="theme" classList={{ on: theme() === t.id }} onClick={() => pick(t.id)} style={{ background: t.vars.bg, color: t.vars.text, "border-color": theme() === t.id ? t.vars.accent : t.vars.line }}>
+                <span class="swatches">
+                  <i style={{ background: t.vars.surface }} />
+                  <i style={{ background: t.vars.accent }} />
+                  <i style={{ background: t.vars.up }} />
+                  <i style={{ background: t.vars.down }} />
+                </span>
+                {t.name}
+              </button>
+            )}
+          </For>
+        </div>
+      </section>
+      <Connection />
+      <section class="card settings-block">
+        <h3>Dólar</h3>
+        <p class="muted">
+          1 US$ = <b class="num">{c.money(usd(), "UYU")}</b>
+          {rate() ? ` · open.er-api.com, ${new Date(rate()!.at).toLocaleString("es-UY", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" })}. Se renueva cada 6 horas y queda guardado para usar sin conexión.` : " · todavía no se pudo bajar la cotización: se usa 40 mientras tanto."}
+        </p>
+      </section>
+      <p class="muted about">AlphaSavings 0.1.0 · AlphaSuite</p>
+    </div>
+  );
+}

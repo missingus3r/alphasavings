@@ -1,0 +1,36 @@
+import { For, Show } from "solid-js";
+import { render } from "solid-js/web";
+import { Dialogs } from "./Dialogs";
+import { Home } from "./Home";
+import { Settings } from "./Settings";
+import { data, page, ready, setData, start, toasts } from "./store";
+import { applyTheme, savedTheme } from "./themes";
+import { TitleBar } from "./TitleBar";
+import { setDialog } from "./ui";
+import "./styles.css";
+
+applyTheme(savedTheme());
+
+function App() {
+  return (
+    <>
+      <TitleBar />
+      <main class="main">
+        <Show when={ready()} fallback={<div class="boot">Abriendo…</div>}>
+          <Show when={page() === "home"} fallback={<Settings />}>
+            <Home />
+          </Show>
+        </Show>
+      </main>
+      <Dialogs />
+      <div class="toasts" aria-live="polite">
+        <For each={toasts()}>{(t) => <div class={`toast ${t.kind}`}>{t.text}</div>}</For>
+      </div>
+    </>
+  );
+}
+
+render(() => <App />, document.getElementById("root")!);
+// Solo en desarrollo: para pruebas por CDP.
+if (import.meta.env.DEV) Object.assign(window, { __as: { data, setData, setDialog } });
+start();

@@ -1,0 +1,36 @@
+[package]
+name = "alphasavings"
+version = "0.1.0"
+description = "AlphaSavings: ahorros, plazos fijos, inversiones y metas, sincronizado con el celular"
+edition = "2021"
+
+[lib]
+name = "alphasavings_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+futures-util = "0.3.34"
+mongodb = "3"
+reqwest = { version = "0.13.5", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.12", features = [] }
+tokio = { version = "1.54.1", features = ["sync", "time", "macros", "rt-multi-thread"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[dev-dependencies]
+tempfile = "3.27.0"

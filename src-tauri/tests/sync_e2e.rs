@@ -1,0 +1,71 @@
+//! Sync de punta a punta contra Mongo real, en la base aparte `ahorros_test` (nunca `ahorros`).
+//! No corre con `cargo test` común: `cargo test --test sync_e2e -- --ignored`.
+//! Usa la URI del System Dashboard (o `ALPHASAVINGS_MONGO_URI`).
+
+use alphasavings_lib::config;
+use alphasavings_lib::core::Core;
+use mongodb::bson::doc;
+use serde_json::json;
+
+const TEST_DB: &str = "ahorros_test";
+
+fn account(id: &str, bank: &str, t: i64) -> serde_json::Value {
+    json!({ "id": id, "bank": bank, "number": "001", "currency": "UYU", "createdAt": t, "updatedAt": t, "deleted": false,
+            "kind": "TERM", "rate": 5.5, "startDate": "2026-12-01", "endDate": "2027-06-01" })
+}
+
+#[tokio::test]
+#[ignore]
+async fn two_pcs_and_a_phone_stay_in_sync() {
+    std::env::set_var("ALPHASAVINGS_DB", TEST_DB);
+    let uri = std::env::var("ALPHASAVINGS_MONGO_URI").ok().or_else(|| config::dashboard_config_path().and_then(|p| config::dashboard_uri(&p))).expect("sin URI");
+    let uri = config::with_db(&uri, TEST_DB);
+    std::env::set_var("ALPHASAVINGS_MONGO_URI", &uri);
+    let db = alphasavings_lib::db::connect(&uri, TEST_DB).await.unwrap();
+    assert_eq!(db.name(), TEST_DB);
+    db.drop().await.unwrap();
+
+    let (da, dbb) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let a = Core::new(da.path().to_path_buf(), None);
+    let b = Core::new(dbb.path().to_path_buf(), None);
+
+    // PC A carga una cuenta y sincroniza; PC B la recibe.
+    a.put("cuentas", account("c1", "BROU", 1000)).unwrap();
+    assert_eq!(a.sync().await.0.state, "ok");
+    let (st, snap) = b.sync().await;
+    assert_eq!(st.state, "ok", "{:?}", st.reason);
+    let got = &snap.unwrap().accounts[0];
+    assert_eq!((got.bank.as_str(), got.kind.as_str(), got.rate), ("BROU", "TERM", 5.5));
+
+    // B la edita (más nueva) → A la recibe.
+    b.put("cuentas", account("c1", "BROU editada", 2000)).unwrap();
+    b.sync().await;
+    a.sync().await;
+    assert_eq!(a.snapshot().accounts[0].bank, "BROU editada");
+
+    // "El celular" (otro programa) escribe con números Double: se lee igual.
+    db.collection::<mongodb::bson::Document>("movimientos")
+        .insert_one(doc! { "_id": "m1", "id": "m1", "accountId": "c1", "amount": 500.0, "kind": "IN", "at": 1796694608213.0_f64, "note": "", "updatedAt": 1796694608213.0_f64, "deleted": false })
+        .await
+        .unwrap();
+    a.sync().await;
+    assert_eq!(a.snapshot().movements.len(), 1);
+    assert_eq!(a.snapshot().movements[0].at, 1796694608213);
+
+    // Un documento que no se entiende no se pisa aunque el local tenga uno con ese id más nuevo.
+    db.collection::<mongodb::bson::Document>("metas").insert_one(doc! { "_id": "g1", "id": "g1", "target": "no es número", "updatedAt": 1_i64 }).await.unwrap();
+    a.put("metas", json!({ "id": "g1", "name": "Viaje", "target": 1000.0, "currency": "USD", "deadline": "2027-06-30", "accountId": null, "createdAt": 5, "updatedAt": 5 })).unwrap();
+    a.sync().await;
+    let raw = db.collection::<mongodb::bson::Document>("metas").find_one(doc! { "_id": "g1" }).await.unwrap().unwrap();
+    assert_eq!(raw.get_str("target").unwrap(), "no es número");
+
+    // Borrar viaja como versión nueva con deleted: true.
+    let mut del = account("c1", "BROU editada", 3000);
+    del["deleted"] = json!(true);
+    a.put("cuentas", del).unwrap();
+    a.sync().await;
+    b.sync().await;
+    assert!(b.snapshot().accounts[0].deleted);
+
+    db.drop().await.unwrap();
+}

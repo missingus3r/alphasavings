@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import * as c from "./calc";
+import type { Account, Goal, Movement, Snapshot } from "./model";
+
+const acc = (o: Partial<Account> = {}): Account => ({ id: "a", bank: "BROU", number: "001", currency: "UYU", createdAt: Date.parse("2026-01-01T12:00:00"), updatedAt: 1, deleted: false, kind: "SAVINGS", rate: 0, startDate: null, endDate: null, ...o });
+let n = 0;
+const mv = (amount: number, at: number, o: Partial<Movement> = {}): Movement => ({ id: `m${n++}`, accountId: "a", amount, kind: amount >= 0 ? "IN" : "OUT", at, note: "", updatedAt: at, deleted: false, ...o });
+const goal = (o: Partial<Goal> = {}): Goal => ({ id: "g", name: "Viaje", target: 1000, currency: "USD", deadline: "2027-12-07", accountId: null, createdAt: 1, updatedAt: 1, deleted: false, ...o });
+
+describe("saldo e historial", () => {
+  const ms = [mv(1000, 1), mv(100, 2), mv(-50, 3), mv(999, 4, { deleted: true }), mv(7, 5, { accountId: "otra" })];
+  it("suma solo lo no borrado de la cuenta", () => expect(c.balance("a", ms)).toBe(1050));
+  it("% del último sobre el saldo anterior", () => {
+    const l = c.lastChange("a", ms)!;
+    expect(l.movement.amount).toBe(-50);
+    expect(l.before).toBe(1100);
+    expect(l.pct).toBeCloseTo(-4.545, 2);
+  });
+  it("sin saldo anterior no hay %", () => expect(c.lastChange("a", [mv(500, 1)])!.pct).toBeNull());
+  it("sin movimientos no hay último", () => expect(c.lastChange("a", [])).toBeNull());
+  it("historial del más nuevo al más viejo con su %", () => {
+    const h = c.history("a", ms);
+    expect(h.map((x) => x.movement.amount)).toEqual([-50, 100, 1000]);
+    expect(h[1].pct).toBeCloseTo(10, 5);
+    expect(h[2].pct).toBeNull();
+  });
+});
+
+describe("plazo fijo e inversión", () => {
+  const ms = [mv(100_000, 1)];
+  const term = acc({ kind: "TERM", rate: 10, startDate: "2026-01-01", endDate: "2026-12-31" });
+  it("plazo fijo: interés simple hasta hoy", () => {
+    const y = c.yieldOf(term, ms, "2026-07-01"); // 181 días
+    expect(y.earned).toBeCloseTo((100_000 * 0.1 * 181) / 365, 6);
+    expect(y.atEnd).toBeCloseTo((100_000 * 0.1 * 364) / 365, 6);
+    expect(y.daysToEnd).toBe(183);
+    expect(y.value).toBeCloseTo(100_000 + y.earned, 6);
+  });
+  it("plazo fijo: no rinde más allá del vencimiento ni antes del inicio", () => {
+    expect(c.yieldOf(term, ms, "2027-06-01").earned).toBeCloseTo(c.yieldOf(term, ms, "2026-12-31").earned, 6);
+    expect(c.yieldOf(term, ms, "2027-06-01").daysToEnd).toBeLessThan(0);
+    expect(c.yieldOf(term, ms, "2025-06-01").earned).toBe(0);
+  });
+  it("inversión: compuesto anual", () => {
+    const inv = acc({ kind: "INVEST", rate: 8, startDate: "2025-12-07" });
+    expect(c.yieldOf(inv, ms, "2026-12-07").earned).toBeCloseTo(8000, 6);
+    expect(c.yieldOf(inv, ms, "2026-06-07").earned).toBeCloseTo(100_000 * (Math.pow(1.08, 182 / 365) - 1), 6);
+  });
+  it("caja de ahorro no rinde", () => expect(c.yieldOf(acc({ rate: 50 }), ms, "2026-12-07").earned).toBe(0));
+});
+
+describe("totales y metas", () => {
+  const snap: Snapshot = {
+    accounts: [acc(), acc({ id: "b", currency: "USD" }), acc({ id: "x", deleted: true })],
+    movements: [mv(40_000, 1), mv(500, 2, { accountId: "b" }), mv(9999, 3, { accountId: "x" })],
+    goals: [],
+  };
+  it("convierte todo a cada moneda", () => {
+    expect(c.total(snap, "UYU", 40, "2026-12-07")).toBe(60_000);
+    expect(c.total(snap, "USD", 40, "2026-12-07")).toBe(1500);
+    expect(c.total(snap, "USD", 40, "2026-12-07", "b")).toBe(500);
+  });
+  it("meta: falta, % y cuotas por mes y semana", () => {
+    const g = c.goal(goal({ target: 2000, deadline: "2027-12-07" }), snap, 40, "2026-12-07");
+    expect(g.saved).toBe(1500);
+    expect(g.remaining).toBe(500);
+    expect(g.progress).toBe(0.75);
+    expect(g.daysLeft).toBe(365);
+    expect(g.perMonth).toBeCloseTo(500 / (365 / c.DAYS_PER_MONTH), 6);
+    expect(g.perWeek).toBeCloseTo(500 / (365 / 7), 6);
+    expect(g.reached || g.overdue).toBe(false);
+  });
+  it("meta con menos de un mes pide todo lo que falta; vencida y cumplida", () => {
+    const soon = c.goal(goal({ target: 2000, deadline: "2026-12-10" }), snap, 40, "2026-12-07");
+    expect(soon.perMonth).toBe(500);
+    expect(soon.perWeek).toBe(500);
+    expect(c.goal(goal({ target: 2000, deadline: "2026-12-01" }), snap, 40, "2026-12-07").overdue).toBe(true);
+    const done = c.goal(goal({ target: 1000 }), snap, 40, "2026-12-07");
+    expect(done.reached).toBe(true);
+    expect(done.progress).toBe(1);
+  });
+  it("meta de una sola cuenta en pesos", () => {
+    const g = c.goal(goal({ target: 80_000, currency: "UYU", accountId: "a" }), snap, 40, "2026-12-07");
+    expect(g.saved).toBe(40_000);
+    expect(g.progress).toBe(0.5);
+  });
+});
+
+describe("formato uruguayo", () => {
+  it("plata", () => {
+    expect(c.money(1234.5, "UYU")).toBe("$ 1.234,50");
+    expect(c.money(1000, "USD")).toBe("US$ 1.000");
+    expect(c.money(-1234567.891, "UYU")).toBe("-$ 1.234.567,89");
+    expect(c.money(0, "UYU")).toBe("$ 0");
+    expect(c.signedMoney(50, "USD")).toBe("+US$ 50");
+  });
+  it("porcentaje", () => {
+    expect(c.percent(10)).toBe("+10,0 %");
+    expect(c.percent(-4.545)).toBe("-4,5 %");
+  });
+  it("lee montos escritos de cualquier forma", () => {
+    expect(c.parseAmount("1.234,5")).toBe(1234.5);
+    expect(c.parseAmount("1,234.5")).toBe(1234.5);
+    expect(c.parseAmount("1234,5")).toBe(1234.5);
+    expect(c.parseAmount("1234.5")).toBe(1234.5);
+    expect(c.parseAmount("1.234")).toBe(1234);
+    expect(c.parseAmount("1.234.567")).toBe(1234567);
+    expect(c.parseAmount("1,234,567")).toBe(1234567);
+    expect(c.parseAmount("$ 500")).toBe(500);
+    expect(c.parseAmount("")).toBeNull();
+    expect(c.parseAmount("abc")).toBeNull();
+    expect(c.parseAmount("1.2.3")).toBeNull();
+  });
+  it("tiempo que falta", () => {
+    expect(c.timeLeft(-1)).toBe("vencida hace 1 día");
+    expect(c.timeLeft(0)).toBe("vence hoy");
+    expect(c.timeLeft(12)).toBe("12 días");
+    expect(c.timeLeft(365)).toBe("11 meses y 4 semanas"); // igual que el celular
+    expect(c.timeLeft(366)).toBe("12 meses");
+    expect(c.timeLeft(52)).toBe("1 mes y 3 semanas");
+  });
+  it("fecha y URI enmascarada", () => {
+    expect(c.dateLabel("2027-06-30")).toBe("30/06/2027");
+    expect(c.maskUri("mongodb+srv://<usuario>:p@ss@<cluster>.ejemplo.net/ahorros?w=majority")).toBe("mongodb+srv://<usuario>:••••••@<cluster>.ejemplo.net/ahorros?w=majority");
+    expect(c.maskUri("mongodb://h:27017/x")).toBe("mongodb://h:27017/x");
+  });
+});
