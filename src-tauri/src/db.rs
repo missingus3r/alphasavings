@@ -1,6 +1,6 @@
 //! Mongo: conexión, prueba de conexión (ping) y lectura/escritura de las tres colecciones.
 
-use crate::model::{normalize_number, Account, Goal, Movement, Snapshot, COLL_ACCOUNTS, COLL_GOALS, COLL_MOVEMENTS};
+use crate::model::{normalize_number, Account, Goal, Movement, Settings, Snapshot, COLL_ACCOUNTS, COLL_GOALS, COLL_MOVEMENTS, COLL_SETTINGS};
 use futures_util::TryStreamExt;
 use mongodb::bson::{self, doc, Bson, Document};
 use mongodb::error::ErrorKind;
@@ -22,14 +22,21 @@ pub async fn connect(uri: &str, db: &str) -> Result<Database, String> {
     Ok(client.database(db))
 }
 
-/// Latencia de un `ping` en ms, o el motivo del error en palabras simples.
+/// Latencia de un `ping` en ms, o el motivo del error en palabras simples. El ping anda sin usuario:
+/// después se listan las colecciones, que sí piden permiso de lectura, así una URI sin usuario y
+/// contraseña no queda como "conecta".
 pub async fn ping(db: &Database) -> Result<u64, String> {
     let t0 = Instant::now();
     tokio::time::timeout(TIMEOUT * 2, db.run_command(doc! { "ping": 1 }))
         .await
         .map_err(|_| "Mongo no respondió a tiempo".to_string())?
         .map_err(|e| describe(&e))?;
-    Ok(t0.elapsed().as_millis() as u64)
+    let ms = t0.elapsed().as_millis() as u64;
+    tokio::time::timeout(TIMEOUT * 2, db.run_command(doc! { "listCollections": 1, "nameOnly": true, "authorizedCollections": true }))
+        .await
+        .map_err(|_| "Mongo no respondió a tiempo".to_string())?
+        .map_err(|e| describe(&e))?;
+    Ok(ms)
 }
 
 /// Prueba una URI desde cero (sin tocar la conexión en uso).
@@ -41,9 +48,12 @@ pub async fn test_uri(uri: &str, db: &str) -> Result<u64, String> {
 /// El error del driver, en palabras: usuario/contraseña, DNS, IP no permitida, tiempo agotado o URI mal escrita.
 pub fn describe(e: &mongodb::error::Error) -> String {
     let msg = e.to_string();
+    if is_unauthorized(&msg) {
+        return "conecta, pero falta el usuario y la contraseña en la URI (mongodb+srv://USUARIO:CONTRASEÑA@…)".into();
+    }
     match e.kind.as_ref() {
         ErrorKind::Authentication { .. } => "usuario o contraseña de Mongo rechazados".into(),
-        ErrorKind::DnsResolve { .. } => "no se pudo resolver el cluster (DNS): revisá la dirección o la conexión a internet".into(),
+        ErrorKind::DnsResolve { .. } => NOT_FOUND.into(),
         ErrorKind::InvalidArgument { message, .. } => format!("la URI no es válida: {}", short(message)),
         ErrorKind::ServerSelection { .. } => classify_selection(&msg),
         _ if msg.contains("auth") || msg.contains("Authentication") => "usuario o contraseña de Mongo rechazados".into(),
@@ -51,13 +61,23 @@ pub fn describe(e: &mongodb::error::Error) -> String {
     }
 }
 
+const NOT_FOUND: &str = "no se encontró el servidor (revisá la dirección del cluster o la conexión a internet)";
+
+/// Sin usuario o con permisos que no alcanzan: Mongo contesta "Unauthorized" / "requires authentication" (código 13).
+fn is_unauthorized(msg: &str) -> bool {
+    msg.contains("Unauthorized") || msg.contains("requires authentication") || msg.contains("code 13")
+}
+
 /// Atlas corta el TLS a las IP fuera de su lista de acceso: el driver lo ve como servidores que no responden.
+/// Un servidor que no existe también llega como "server selection timeout", con el error de DNS adentro
+/// del texto: eso se revisa primero (como en el celular desde la 0.3.1).
 pub fn classify_selection(msg: &str) -> String {
     let m = msg.to_lowercase();
-    if ["tls", "handshake", "connection reset", "closed", "forcibly", "eof"].iter().any(|k| m.contains(k)) {
+    const DNS: [&str; 7] = ["no such host", "lookup address", "name or service not known", "nodename nor servname", "unknownhost", "dns error", "no address associated"];
+    if DNS.iter().any(|k| m.contains(k)) {
+        NOT_FOUND.into()
+    } else if ["tls", "handshake", "connection reset", "closed", "forcibly", "eof"].iter().any(|k| m.contains(k)) {
         "Atlas no acepta esta IP (agregala en Network Access)".into()
-    } else if m.contains("dns") || m.contains("resolve") || m.contains("no such host") {
-        "no se pudo resolver el cluster (DNS)".into()
     } else {
         "Mongo no respondió a tiempo".into()
     }
@@ -100,6 +120,12 @@ pub fn decode_docs<T: DeserializeOwned>(docs: Vec<Document>) -> Read<T> {
             other => other.to_string(),
         });
         d.remove("_id");
+        // El documento de ajustes puede no traer `id`: es su `_id`.
+        if !d.contains_key("id") {
+            if let Some(id) = &id {
+                d.insert("id", id.clone());
+            }
+        }
         match serde_json::from_value::<T>(bson_to_json(&Bson::Document(d))) {
             Ok(x) => out.items.push(x),
             Err(e) => {
@@ -133,10 +159,12 @@ pub async fn read_all(db: &Database) -> Result<Remote, String> {
     let a = read_coll::<Account>(db, COLL_ACCOUNTS).await?;
     let m = read_coll::<Movement>(db, COLL_MOVEMENTS).await?;
     let g = read_coll::<Goal>(db, COLL_GOALS).await?;
+    let s = read_coll::<Settings>(db, COLL_SETTINGS).await?;
     let mut unreadable = a.unreadable;
     unreadable.extend(m.unreadable);
     unreadable.extend(g.unreadable);
-    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items }, unreadable })
+    unreadable.extend(s.unreadable);
+    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items, settings: s.items }, unreadable })
 }
 
 /// Sube cada cosa con ReplaceOne + upsert (`_id` = id).
@@ -183,5 +211,11 @@ mod tests {
     fn selection_errors_in_plain_words() {
         assert!(classify_selection("Server selection timeout: ... TLS handshake eof").contains("IP"));
         assert!(classify_selection("Server selection timeout: No available servers").contains("a tiempo"));
+        // El texto real del driver en Windows con un host que no existe.
+        let unknown = "Kind: Server selection timeout: No available servers. Topology: { Type: Unknown, Servers: [ { Address: host-que-no-existe.invalid:27017, Type: Unknown, Error: Kind: I/O error: No such host is known. (os error 11001), labels: {}, source: None, server response: None } ] }";
+        assert!(classify_selection(unknown).contains("no se encontró el servidor"));
+        // En Linux, con la conexión cortada al final del texto: igual es DNS.
+        assert!(classify_selection("Server selection timeout: failed to lookup address information: Name or service not known; connection closed").contains("no se encontró"));
+        assert!(is_unauthorized("Command failed (Unauthorized): command listCollections requires authentication"));
     }
 }

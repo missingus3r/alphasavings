@@ -16,6 +16,8 @@ export interface Account {
   rate: number;
   startDate: string | null;
   endDate: string | null;
+  /** Lugar en la lista (se cambia arrastrando). Sin valor = por fecha de creación. */
+  order?: number | null;
   [extra: string]: unknown;
 }
 
@@ -29,6 +31,8 @@ export interface Movement {
   note: string;
   updatedAt: number;
   deleted: boolean;
+  /** Retiro que sale del fondo de emergencia: baja solo el fondo, no lo de las metas. */
+  fromEmergency?: boolean;
   [extra: string]: unknown;
 }
 
@@ -44,14 +48,36 @@ export interface Goal {
   createdAt: number;
   updatedAt: number;
   deleted: boolean;
+  /** Prioridad (1 = la primera); también es el orden en pantalla. */
+  order?: number | null;
+  /** % de los ahorros disponibles (después del fondo) para esta meta. Sin valor = todo lo de su cuenta. */
+  percent?: number | null;
   [extra: string]: unknown;
 }
+
+/** Colección `ajustes`, un solo documento `app`: el fondo de emergencia y su piso. Viaja con los datos. */
+export interface Settings {
+  id: string;
+  /** % del total apartado como fondo de emergencia. */
+  emergencyPct: number;
+  /** Piso del fondo, en % de su objetivo: por debajo, cada ingreso lo repone antes que a las metas. */
+  floorPct: number;
+  updatedAt: number;
+  deleted: boolean;
+  [extra: string]: unknown;
+}
+
+export const DEFAULT_SETTINGS: Settings = { id: "app", emergencyPct: 0, floorPct: 50, updatedAt: 0, deleted: false };
 
 export interface Snapshot {
   accounts: Account[];
   movements: Movement[];
   goals: Goal[];
+  settings: Settings[];
 }
+
+/** Los ajustes vigentes (o los de fábrica si todavía no hay). */
+export const configOf = (s: Snapshot): Settings => s.settings?.find((x) => x.id === "app") ?? DEFAULT_SETTINGS;
 
 export interface SyncStatus {
   state: "idle" | "running" | "ok" | "failed";

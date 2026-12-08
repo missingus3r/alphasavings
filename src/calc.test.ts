@@ -54,6 +54,7 @@ describe("totales y metas", () => {
     accounts: [acc(), acc({ id: "b", currency: "USD" }), acc({ id: "x", deleted: true })],
     movements: [mv(40_000, 1), mv(500, 2, { accountId: "b" }), mv(9999, 3, { accountId: "x" })],
     goals: [],
+    settings: [],
   };
   it("convierte todo a cada moneda", () => {
     expect(c.total(snap, "UYU", 40, "2026-12-07")).toBe(60_000);
@@ -123,5 +124,62 @@ describe("formato uruguayo", () => {
     expect(c.dateLabel("2027-06-30")).toBe("30/06/2027");
     expect(c.maskUri("mongodb+srv://<usuario>:p@ss@<cluster>.ejemplo.net/ahorros?w=majority")).toBe("mongodb+srv://<usuario>:••••••@<cluster>.ejemplo.net/ahorros?w=majority");
     expect(c.maskUri("mongodb://h:27017/x")).toBe("mongodb://h:27017/x");
+  });
+});
+
+// Los mismos casos que CalcTest.kt del celular (0.6.1).
+describe("correcciones, fondo de emergencia y reparto", () => {
+  const T = "2026-12-08";
+  const a1 = acc({ id: "a", createdAt: 0, updatedAt: 0 });
+  const snapOf = (movements: Movement[], goals: Goal[] = []): Snapshot => ({ accounts: [a1], movements, goals, settings: [] });
+
+  it("una corrección no es el último movimiento ni lleva %", () => {
+    const ms = [mv(100, 1, { id: "1" }), mv(50, 2, { id: "2" }), mv(-20, 3, { id: "3", kind: "SET" })];
+    expect(c.lastChange("a", ms)!.movement.id).toBe("2");
+    expect(c.balance("a", ms)).toBeCloseTo(130, 9);
+    expect(c.history("a", ms)[0].pct).toBeNull();
+  });
+
+  it("una meta con % recibe su parte después del fondo", () => {
+    const s = snapOf([mv(1000, 1, { id: "1" })], [goal({ id: "g", target: 1000, currency: "UYU", deadline: "2030-01-01", percent: 25 })]);
+    expect(c.emergency(s, "UYU", 40, T, 20)).toBeCloseTo(200, 6);
+    expect(c.goal(s.goals[0], s, 40, T, 20).saved).toBeCloseTo(800, 6);
+    expect(c.assignedPercent(s.goals)).toBeCloseTo(25, 9);
+  });
+
+  it("un retiro del fondo baja solo el fondo, y el próximo ingreso lo repone primero", () => {
+    const dep = mv(1000, 1, { id: "1" });
+    const fromFund = mv(-100, 2, { id: "2", fromEmergency: true });
+    const s1 = snapOf([dep, fromFund]);
+    expect(c.emergency(s1, "UYU", 40, T, 20)).toBeCloseTo(100, 9);
+    expect(c.available(s1, "UYU", 40, T, 20)).toBeCloseTo(800, 9);
+    expect(c.emergencyMissing(s1, "UYU", 40, T, 20)).toBeCloseTo(80, 9); // objetivo: 20 % de 900
+    const s2 = snapOf([dep, fromFund, mv(100, 3, { id: "3" })]);
+    expect(c.emergency(s2, "UYU", 40, T, 20)).toBeCloseTo(200, 9);
+    expect(c.emergencyMissing(s2, "UYU", 40, T, 20)).toBeCloseTo(0, 9);
+  });
+
+  it("un retiro general baja todo en proporción", () => {
+    const s = snapOf([mv(1000, 1, { id: "1" }), mv(-100, 2, { id: "2" })]);
+    expect(c.emergency(s, "UYU", 40, T, 20)).toBeCloseTo(180, 9);
+    expect(c.available(s, "UYU", 40, T, 20)).toBeCloseTo(720, 9);
+  });
+
+  it("la cuota de la meta va antes que completar el fondo por encima del piso", () => {
+    const jan = new Date(2026, 0, 1).getTime();
+    const s = snapOf([mv(1000, jan, { id: "1" })], [goal({ id: "g", name: "Auto", target: 12000, currency: "UYU", deadline: "2027-01-01", order: 1, percent: 100 })]);
+    // Objetivo del fondo 200, piso 100: el ingreso pone 100 en el fondo y el resto en la cuota de la meta (~1.000/mes).
+    const r = c.allocate(s, 40, 20, 50);
+    expect(r.fund).toBeCloseTo(100, 6);
+    expect(r.goals.g).toBeCloseTo(900, 6);
+    expect(r.splits["1"].toGoals).toBeCloseTo(900, 6);
+    expect(r.splits["1"].toFund).toBeCloseTo(100, 6);
+  });
+
+  it("prioridad y orden: sin número van al final", () => {
+    const gs = [goal({ id: "x", deadline: "2027-01-01" }), goal({ id: "y", order: 2 }), goal({ id: "z", order: 1 })];
+    expect(c.byPriority(gs).map((g) => g.id)).toEqual(["z", "y", "x"]);
+    const as = [acc({ id: "p", createdAt: 1 }), acc({ id: "q", createdAt: 2, order: 0 })];
+    expect(c.byOrder(as).map((a) => a.id)).toEqual(["q", "p"]);
   });
 });

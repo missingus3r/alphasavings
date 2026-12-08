@@ -4,7 +4,7 @@
 
 use crate::config::{self, AppConfig, Source};
 use crate::db;
-use crate::model::{self, Snapshot, COLL_ACCOUNTS, COLL_GOALS, COLL_MOVEMENTS};
+use crate::model::{self, Snapshot, COLL_ACCOUNTS, COLL_GOALS, COLL_MOVEMENTS, COLL_SETTINGS};
 use mongodb::Database;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -80,6 +80,7 @@ impl Core {
             COLL_ACCOUNTS => model::upsert(&mut data.accounts, serde_json::from_value(item).map_err(|e| e.to_string())?),
             COLL_MOVEMENTS => model::upsert(&mut data.movements, serde_json::from_value(item).map_err(|e| e.to_string())?),
             COLL_GOALS => model::upsert(&mut data.goals, serde_json::from_value(item).map_err(|e| e.to_string())?),
+            COLL_SETTINGS => model::upsert(&mut data.settings, serde_json::from_value(item).map_err(|e| e.to_string())?),
             other => return Err(format!("colección desconocida: {other}")),
         }
         self.write(&data)?;
@@ -156,6 +157,7 @@ impl Core {
             db::push(&d, COLL_ACCOUNTS, &model::to_push(&merged.accounts, &r.accounts, u)).await?;
             db::push(&d, COLL_MOVEMENTS, &model::to_push(&merged.movements, &r.movements, u)).await?;
             db::push(&d, COLL_GOALS, &model::to_push(&merged.goals, &r.goals, u)).await?;
+            db::push(&d, COLL_SETTINGS, &model::to_push(&merged.settings, &r.settings, u)).await?;
             Ok(changed.then_some(merged))
         }
         .await;

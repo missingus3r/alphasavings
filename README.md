@@ -11,9 +11,13 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
   - **Caja de ahorro**: el saldo es la suma de los movimientos.
   - **Plazo fijo**: tasa anual, inicio y vencimiento. Interés simple hasta hoy (sin pasar del vencimiento), días que faltan y total al vencimiento.
   - **Inversión**: tasa anual con interés compuesto desde la fecha de inicio.
-- **Movimientos**: ingresar, sacar o fijar el saldo. Cada movimiento muestra cuánto cambió el saldo en % respecto al anterior; el historial deja borrar cualquiera.
+- **Movimientos**: ingresar, sacar o **corregir** el saldo (una corrección no cuenta como ingreso ni retiro). Cada movimiento muestra cuánto cambió el saldo en % respecto al anterior; en el historial se toca uno para corregir su monto o su nota, o se borra.
 - **Metas** en pesos o dólares, para todas las cuentas o una sola: cuánto tenés, cuánto te falta, % de avance y cuánto ahorrar **por mes** y **por semana** hasta la fecha. Se recalculan solas cada día. Todos los montos se ven en las dos monedas.
-- **Temas**: Oscuro, Claro, Noche, Arena, Menta, Lila, Grafito y Papel. Las columnas se acomodan al ancho de la ventana.
+- **Prioridad y orden**: cuentas y metas se ordenan arrastrando (o con flechas); en las metas, el orden es la **prioridad** (#1, #2…).
+- **Metas con %** de los ahorros y **reparto inteligente** de cada ingreso: primero la cuota del mes de cada meta por prioridad, después se repone el fondo de emergencia y el resto adelanta las metas (con un piso mínimo para el fondo). En el historial se ve cuánto de cada ingreso fue a metas y cuánto al fondo.
+- **Fondo de emergencia** (% del total, sincronizado en la colección `ajustes`): un retiro general baja todo en proporción, uno «del fondo» baja solo el fondo.
+- **Ojito** para ocultar los montos, cuentas en vista **compacta**, metas y fondo **plegables**.
+- **17 temas** de colores planos (Claro, Papel, Arena, Menta, Cielo, Rosa, Limón, Oscuro, Grafito, Noche, Océano, Bosque, Lila, Vino, Atardecer, Alto contraste y Negro total), los mismos del celular. Las letras salen solas en negro o blanco según el contraste con el fondo, así siempre se leen. Las columnas se acomodan al ancho de la ventana.
 - **Funciona sin conexión**: todo se guarda primero en la PC y se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar.
 
 | Detalle de un plazo fijo | Ajustes y conexión |
@@ -39,18 +43,18 @@ En Windows, `build-release.bat` compila e instala la versión en `%LOCALAPPDATA%
 Pruebas:
 
 ```sh
-npm test                      # cálculos (vitest)
+npm test                      # cálculos, reparto y contraste de los temas (vitest)
 npm run typecheck
 cd src-tauri && cargo test    # modelo, mezcla, URI y lectura de Mongo
 ```
 
 ## Configurar la base
 
-AlphaSavings guarda todo en una base MongoDB llamada `ahorros` (por ejemplo un cluster gratis de [MongoDB Atlas](https://www.mongodb.com/atlas)), con tres colecciones: `cuentas`, `movimientos` y `metas`. Un documento por cosa, con `_id` igual a su `id`.
+AlphaSavings guarda todo en una base MongoDB llamada `ahorros` (por ejemplo un cluster gratis de [MongoDB Atlas](https://www.mongodb.com/atlas)), con cuatro colecciones: `cuentas`, `movimientos`, `metas` y `ajustes` (un solo documento `app` con el fondo de emergencia). Un documento por cosa, con `_id` igual a su `id`.
 
 1. Abrí **Ajustes → Conexión con la base**.
 2. Pegá tu URI, por ejemplo `mongodb+srv://<usuario>:<contraseña>@<cluster>.mongodb.net/`. La contraseña se ve tapada; tocá el ojo para verla.
-3. **Probar conexión** te dice si conecta y en cuántos ms, o por qué no conecta (usuario o contraseña, DNS, IP no permitida en Atlas o tiempo agotado).
+3. **Probar conexión** te dice si conecta y en cuántos ms, o por qué no conecta (usuario o contraseña rechazados o faltantes, servidor que no existe, IP no permitida en Atlas o tiempo agotado).
 4. **Guardar y conectar** la prueba primero, y si conecta la guarda en `config.json` dentro de la carpeta de datos de la app (en Windows, `%LOCALAPPDATA%\io.github.missingus3r.alphasavings`). Nunca queda en el repo.
 
 Aunque la URI traiga otro nombre de base, siempre se usa `ahorros`. Si en Atlas no ves conexión, agregá tu IP en *Network Access*.

@@ -1,8 +1,9 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal, For, onMount, Show } from "solid-js";
 import * as c from "./calc";
 import { rate, status, syncNow, toast, usd } from "./store";
-import { applyTheme, savedTheme, THEMES } from "./themes";
+import { applyTheme, PALETTES, savedTheme, varsOf } from "./themes";
 import { syncLabel } from "./TitleBar";
 
 interface DbConfig { uri: string | null; masked: string | null; source: "app" | "dashboard" | "none"; db: string }
@@ -96,13 +97,15 @@ function Connection() {
         <span class={`sync ${status().state}`}><i />{syncLabel()}</span>
         <button type="button" class="btn" onClick={() => syncNow()}>Sincronizar ahora</button>
       </div>
-      <small class="muted">Se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar. Los datos se guardan primero en esta PC, así que funciona sin conexión.</small>
+      <small class="muted">«Probar conexión» también revisa que la URI tenga usuario y contraseña. Se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar. Los datos se guardan primero en esta PC, así que funciona sin conexión.</small>
     </section>
   );
 }
 
 export function Settings() {
   const [theme, setTheme] = createSignal(savedTheme());
+  const [version, setVersion] = createSignal("");
+  onMount(() => getVersion().then(setVersion).catch(() => setVersion("")));
   const pick = (id: string) => {
     setTheme(id);
     applyTheme(id);
@@ -112,18 +115,21 @@ export function Settings() {
       <section class="card settings-block">
         <h3>Tema</h3>
         <div class="themes">
-          <For each={THEMES}>
-            {(t) => (
-              <button type="button" class="theme" classList={{ on: theme() === t.id }} onClick={() => pick(t.id)} style={{ background: t.vars.bg, color: t.vars.text, "border-color": theme() === t.id ? t.vars.accent : t.vars.line }}>
-                <span class="swatches">
-                  <i style={{ background: t.vars.surface }} />
-                  <i style={{ background: t.vars.accent }} />
-                  <i style={{ background: t.vars.up }} />
-                  <i style={{ background: t.vars.down }} />
-                </span>
-                {t.name}
-              </button>
-            )}
+          <For each={PALETTES}>
+            {(t) => {
+              const v = varsOf(t);
+              return (
+                <button type="button" class="theme" classList={{ on: theme() === t.id }} onClick={() => pick(t.id)} style={{ background: t.bg, color: v.text, "border-color": theme() === t.id ? v["accent-text"] : v.line }}>
+                  <span class="swatches">
+                    <i style={{ background: t.card }} />
+                    <i style={{ background: t.accent }} />
+                    <i style={{ background: t.up }} />
+                    <i style={{ background: t.down }} />
+                  </span>
+                  {t.name}
+                </button>
+              );
+            }}
           </For>
         </div>
       </section>
@@ -135,7 +141,12 @@ export function Settings() {
           {rate() ? ` · open.er-api.com, ${new Date(rate()!.at).toLocaleString("es-UY", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" })}. Se renueva cada 6 horas y queda guardado para usar sin conexión.` : " · todavía no se pudo bajar la cotización: se usa 40 mientras tanto."}
         </p>
       </section>
-      <p class="muted about">AlphaSavings 0.1.0 · AlphaSuite</p>
+      <section class="card settings-block">
+        <h3>Acerca de</h3>
+        <b>AlphaSavings</b>
+        <b class="accent-text">Versión {version() || "…"}</b>
+        <small class="muted">Parte de AlphaSuite · Tiny Moon Labs. Las letras de cada tema salen solas en negro o blanco, según el contraste con el fondo.</small>
+      </section>
     </div>
   );
 }

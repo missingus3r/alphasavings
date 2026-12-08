@@ -7,6 +7,9 @@ export type Dialog =
   | { type: "movement"; accountId: string; kind: MovementKind }
   | { type: "detail"; id: string }
   | { type: "goal"; id: string | null }
+  | { type: "editMovement"; accountId: string; movementId: string }
+  | { type: "emergency" }
+  | { type: "reorder"; what: "accounts" | "goals" }
   | { type: "confirm"; text: string; ok: string; run: () => void | Promise<void> };
 
 export const [dialog, setDialog] = createSignal<Dialog | null>(null);

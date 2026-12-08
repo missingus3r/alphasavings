@@ -22,20 +22,23 @@ export function balance(accountId: string, ms: Movement[]): number {
   return live(ms, accountId).reduce((s, m) => s + m.amount, 0);
 }
 
+/** El último ingreso o retiro: las correcciones (`SET`) no cuentan. */
 export function lastChange(accountId: string, ms: Movement[]): Change | null {
   const list = live(ms, accountId);
-  const last = list.at(-1);
-  if (!last) return null;
-  const before = list.slice(0, -1).reduce((s, m) => s + m.amount, 0);
+  let idx = list.length - 1;
+  while (idx >= 0 && list[idx].kind === "SET") idx--;
+  if (idx < 0) return null;
+  const last = list[idx];
+  const before = list.slice(0, idx).reduce((s, m) => s + m.amount, 0);
   return { movement: last, before, pct: pctOf(last.amount, before) };
 }
 
-/** Del más nuevo al más viejo, cada uno con su %. */
+/** Del más nuevo al más viejo, cada uno con su % (las correcciones no llevan). */
 export function history(accountId: string, ms: Movement[]): Change[] {
   let before = 0;
   return live(ms, accountId)
     .map((m) => {
-      const c = { movement: m, before, pct: pctOf(m.amount, before) };
+      const c = { movement: m, before, pct: m.kind === "SET" ? null : pctOf(m.amount, before) };
       before += m.amount;
       return c;
     })
@@ -117,9 +120,166 @@ export interface GoalStatus {
   overdue: boolean;
 }
 
-/** Las cuotas se calculan desde hoy, así que se actualizan solas con el paso de los días. */
-export function goal(g: Goal, snap: Snapshot, rate: number, today: string): GoalStatus {
-  const saved = total(snap, g.currency, rate, today, g.accountId ?? null);
+// ---- Fondo de emergencia y reparto inteligente (igual que Calc.allocate del celular).
+
+/** Cómo se repartió un ingreso, en pesos. */
+export interface Split {
+  toGoals: number;
+  toFund: number;
+}
+
+export interface Allocation {
+  /** El fondo, en pesos. */
+  fund: number;
+  /** Lo de cada meta con %, en pesos. */
+  goals: Record<string, number>;
+  /** Por id de movimiento (solo ingresos). */
+  splits: Record<string, Split>;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Metas por prioridad (sin prioridad, al final, por fecha). */
+export function byPriority(goals: Goal[]): Goal[] {
+  return goals.filter((g) => !g.deleted).sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.deadline.localeCompare(b.deadline));
+}
+
+/** Cuentas en el orden elegido (sin orden, por fecha de creación). */
+export function byOrder(accounts: Account[]): Account[] {
+  return accounts.filter((a) => !a.deleted).sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.createdAt - b.createdAt);
+}
+
+/**
+ * Reparto inteligente, recorriendo la historia en orden. Cada ingreso:
+ *  1. si el fondo está por debajo del piso (`floor` % de su objetivo), lo repone hasta el piso;
+ *  2. cubre la cuota del mes de cada meta con %, por prioridad (#1 primero);
+ *  3. lo que sobra repone el fondo hasta su objetivo (`pct` % del total);
+ *  4. el resto adelanta las metas, según su % (o en partes iguales si ninguna tiene).
+ * Un retiro general baja fondo y metas en proporción; uno «del fondo», solo el fondo.
+ * Una corrección hacia abajo es como un retiro general; hacia arriba no es un ingreso: queda suelta.
+ * Todo en pesos al dólar de hoy.
+ */
+export function allocate(snap: Snapshot, rate: number, pct: number, floor = 50): Allocation {
+  const cur = new Map(snap.accounts.filter((a) => !a.deleted).map((a) => [a.id, a.currency] as const));
+  const goals = byPriority(snap.goals).filter((g) => g.percent != null);
+  const pctF = clamp(pct, 0, 100) / 100;
+  const floorF = clamp(floor, 0, 100) / 100;
+  let fund = 0;
+  const g: Record<string, number> = Object.fromEntries(goals.map((x) => [x.id, 0]));
+  let loose = 0; // plata que no es del fondo ni de ninguna meta
+  let tot = 0;
+  let given: Record<string, number> = {}; // cuota ya cubierta este mes, por meta
+  let month = "";
+  const splits: Record<string, Split> = {};
+  const w0 = goals.map((x) => x.percent ?? 0);
+  const weights = w0.reduce((s, v) => s + v, 0) <= 0 ? goals.map(() => 1) : w0;
+  const wSum = weights.reduce((s, v) => s + v, 0);
+  const goalSum = () => Object.values(g).reduce((s, v) => s + v, 0);
+
+  const takeProportional = (x: number) => {
+    const pool = fund + goalSum() + loose;
+    if (pool <= 0) return;
+    const f = Math.min(1, x / pool);
+    fund -= fund * f;
+    loose -= loose * f;
+    for (const k of Object.keys(g)) g[k] *= 1 - f;
+  };
+
+  const ms = snap.movements.filter((m) => !m.deleted && cur.has(m.accountId)).sort((a, b) => a.at - b.at || a.updatedAt - b.updatedAt);
+  for (const m of ms) {
+    const v = convert(m.amount, cur.get(m.accountId)!, "UYU", rate);
+    const dayIso = isoOf(new Date(m.at));
+    const day = dayOf(dayIso)!;
+    const ym = dayIso.slice(0, 7);
+    if (ym !== month) {
+      month = ym;
+      given = {};
+    }
+    if (m.kind === "IN" && v > 0) {
+      tot += v;
+      let r = v;
+      const target = tot * pctF;
+      let toFund = 0;
+      let toGoals = 0;
+      // 1. piso del fondo
+      const toFloor = Math.min(r, Math.max(0, target * floorF - fund));
+      fund += toFloor;
+      toFund += toFloor;
+      r -= toFloor;
+      // 2. cuota del mes por prioridad
+      for (const goal of goals) {
+        if (r <= 0) break;
+        const tgt = convert(goal.target, goal.currency, "UYU", rate);
+        const months = Math.max(1, ((dayOf(goal.deadline) ?? day) - day) / DAYS_PER_MONTH);
+        const quota = Math.max(0, tgt - g[goal.id]) / months;
+        const need = Math.max(0, quota - (given[goal.id] ?? 0));
+        const x = Math.min(r, need);
+        g[goal.id] += x;
+        given[goal.id] = (given[goal.id] ?? 0) + x;
+        toGoals += x;
+        r -= x;
+      }
+      // 3. completar el fondo
+      const toTarget = Math.min(r, Math.max(0, target - fund));
+      fund += toTarget;
+      toFund += toTarget;
+      r -= toTarget;
+      // 4. adelantar metas
+      if (r > 0) {
+        if (goals.length === 0) loose += r;
+        else {
+          goals.forEach((goal, i) => (g[goal.id] += (r * weights[i]) / wSum));
+          toGoals += r;
+        }
+      }
+      splits[m.id] = { toGoals, toFund };
+    } else if (m.kind === "OUT" && m.fromEmergency) {
+      const x = -v;
+      tot -= x;
+      const fromFund = Math.min(x, fund);
+      fund -= fromFund;
+      if (x > fromFund) takeProportional(x - fromFund);
+    } else if (v < 0) {
+      tot += v;
+      takeProportional(-v);
+    } else if (v > 0) {
+      tot += v;
+      loose += v;
+    }
+  }
+  return { fund: Math.max(0, fund), goals: g, splits };
+}
+
+/** Fondo de emergencia hoy (no más que el total), en `to`. */
+export function emergency(snap: Snapshot, to: Currency, rate: number, today: string, pct: number, floor = 50): number {
+  if (pct <= 0) return 0;
+  const fundUyu = Math.min(allocate(snap, rate, pct, floor).fund, total(snap, "UYU", rate, today));
+  return convert(fundUyu, "UYU", to, rate);
+}
+
+/** Cuánto le falta al fondo para llegar a su objetivo (`pct` % del total). */
+export function emergencyMissing(snap: Snapshot, to: Currency, rate: number, today: string, pct: number, floor = 50): number {
+  if (pct <= 0) return 0;
+  const target = (total(snap, to, rate, today) * clamp(pct, 0, 100)) / 100;
+  return Math.max(0, target - emergency(snap, to, rate, today, pct, floor));
+}
+
+/** Lo que queda para las metas después de apartar el fondo de emergencia. */
+export function available(snap: Snapshot, to: Currency, rate: number, today: string, pct: number, floor = 50): number {
+  return total(snap, to, rate, today) - emergency(snap, to, rate, today, pct, floor);
+}
+
+/** Suma de los % asignados a metas vivas (para avisar si pasa de 100). */
+export function assignedPercent(goals: Goal[]): number {
+  return goals.filter((g) => !g.deleted).reduce((s, g) => s + (g.percent ?? 0), 0);
+}
+
+/**
+ * Las cuotas se calculan desde hoy, así que se actualizan solas con el paso de los días. Con %, lo
+ * ahorrado es lo que le tocó en el reparto; sin %, todo lo de su cuenta (o de todas).
+ */
+export function goal(g: Goal, snap: Snapshot, rate: number, today: string, emergencyPct = 0, floor = 50): GoalStatus {
+  const saved = g.percent != null ? convert(allocate(snap, rate, emergencyPct, floor).goals[g.id] ?? 0, "UYU", g.currency, rate) : total(snap, g.currency, rate, today, g.accountId ?? null);
   const remaining = Math.max(0, g.target - saved);
   const now = dayOf(today)!;
   const days = (dayOf(g.deadline) ?? now) - now;

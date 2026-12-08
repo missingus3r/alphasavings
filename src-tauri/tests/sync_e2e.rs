@@ -59,6 +59,27 @@ async fn two_pcs_and_a_phone_stay_in_sync() {
     let raw = db.collection::<mongodb::bson::Document>("metas").find_one(doc! { "_id": "g1" }).await.unwrap().unwrap();
     assert_eq!(raw.get_str("target").unwrap(), "no es número");
 
+    // Campos del celular 0.6: prioridad, % por meta, retiro del fondo y la colección `ajustes`.
+    db.collection::<mongodb::bson::Document>("metas")
+        .insert_one(doc! { "_id": "g2", "id": "g2", "name": "Auto", "target": 12000.0, "currency": "UYU", "deadline": "2027-12-01", "createdAt": 1_i64, "updatedAt": 10_i64, "order": 1_i32, "percent": 40.0 })
+        .await
+        .unwrap();
+    db.collection::<mongodb::bson::Document>("ajustes").insert_one(doc! { "_id": "app", "id": "app", "emergencyPct": 20.0, "floorPct": 50.0, "updatedAt": 10_i64 }).await.unwrap();
+    a.sync().await;
+    let g2 = a.snapshot().goals.into_iter().find(|g| g.id == "g2").unwrap();
+    assert_eq!((g2.order, g2.percent), (Some(1), Some(40.0)));
+    assert_eq!(a.snapshot().settings[0].emergency_pct, 20.0);
+    // La PC cambia el fondo y lo sube; un retiro del fondo viaja con su marca.
+    a.put("ajustes", json!({ "id": "app", "emergencyPct": 30.0, "floorPct": 60.0, "updatedAt": 20 })).unwrap();
+    a.put("movimientos", json!({ "id": "m2", "accountId": "c1", "amount": -50.0, "kind": "OUT", "at": 30, "updatedAt": 30, "fromEmergency": true })).unwrap();
+    a.sync().await;
+    let raw = db.collection::<mongodb::bson::Document>("ajustes").find_one(doc! { "_id": "app" }).await.unwrap().unwrap();
+    assert_eq!((raw.get_f64("emergencyPct").unwrap(), raw.get_f64("floorPct").unwrap()), (30.0, 60.0));
+    let raw = db.collection::<mongodb::bson::Document>("movimientos").find_one(doc! { "_id": "m2" }).await.unwrap().unwrap();
+    assert!(raw.get_bool("fromEmergency").unwrap());
+    b.sync().await;
+    assert_eq!(b.snapshot().settings[0].floor_pct, 60.0);
+
     // Borrar viaja como versión nueva con deleted: true.
     let mut del = account("c1", "BROU editada", 3000);
     del["deleted"] = json!(true);

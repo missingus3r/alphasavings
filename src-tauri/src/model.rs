@@ -11,6 +11,9 @@ use serde_json::{Map, Value};
 pub const COLL_ACCOUNTS: &str = "cuentas";
 pub const COLL_MOVEMENTS: &str = "movimientos";
 pub const COLL_GOALS: &str = "metas";
+/// Ajustes que viajan con los datos: un solo documento, `_id` = "app" (fondo de emergencia y su piso).
+pub const COLL_SETTINGS: &str = "ajustes";
+pub const SETTINGS_ID: &str = "app";
 
 fn uyu() -> String {
     "UYU".into()
@@ -20,6 +23,15 @@ fn savings() -> String {
 }
 fn mv_in() -> String {
     "IN".into()
+}
+fn settings_id() -> String {
+    SETTINGS_ID.into()
+}
+fn fifty() -> f64 {
+    50.0
+}
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 pub trait Synced {
@@ -53,6 +65,9 @@ pub struct Account {
     pub start_date: Option<String>,
     #[serde(default)]
     pub end_date: Option<String>,
+    /// Lugar en la lista (se cambia arrastrando). null = por fecha de creación.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i64>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -77,6 +92,9 @@ pub struct Movement {
     pub updated_at: i64,
     #[serde(default)]
     pub deleted: bool,
+    /// Retiro que sale del fondo de emergencia: baja solo el fondo, no lo de las metas.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub from_emergency: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -103,6 +121,32 @@ pub struct Goal {
     pub updated_at: i64,
     #[serde(default)]
     pub deleted: bool,
+    /// Prioridad (1 = la primera); también es el orden en pantalla.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i64>,
+    /// % de los ahorros disponibles (después del fondo de emergencia) que va a esta meta. null = cuenta
+    /// todo lo de `accountId` (o de todas las cuentas).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<f64>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Fondo de emergencia (% del total) y su piso (% del objetivo del fondo). Lo visual (tema, ojito,
+/// plegados) es de cada equipo y no viaja.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    #[serde(default = "settings_id")]
+    pub id: String,
+    #[serde(default)]
+    pub emergency_pct: f64,
+    #[serde(default = "fifty")]
+    pub floor_pct: f64,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub deleted: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -122,6 +166,7 @@ macro_rules! synced {
 synced!(Account);
 synced!(Movement);
 synced!(Goal);
+synced!(Settings);
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -132,6 +177,8 @@ pub struct Snapshot {
     pub movements: Vec<Movement>,
     #[serde(default)]
     pub goals: Vec<Goal>,
+    #[serde(default)]
+    pub settings: Vec<Settings>,
 }
 
 /// "Gana el más nuevo": por id queda la versión con `updatedAt` mayor (a igualdad, la local).
@@ -152,6 +199,7 @@ pub fn merge(local: &Snapshot, remote: &Snapshot) -> Snapshot {
         accounts: merge_lists(&local.accounts, &remote.accounts),
         movements: merge_lists(&local.movements, &remote.movements),
         goals: merge_lists(&local.goals, &remote.goals),
+        settings: merge_lists(&local.settings, &remote.settings),
     }
 }
 
@@ -222,6 +270,21 @@ mod tests {
     fn unreadable_remote_is_never_overwritten() {
         let merged = vec![acc("x", "local", 5)];
         assert!(to_push(&merged, &[], &["x".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn reads_the_phone_0_6_fields() {
+        let g: Goal = serde_json::from_value(serde_json::json!({ "id": "g", "order": 2, "percent": 25 })).unwrap();
+        assert_eq!(g.order, Some(2));
+        assert_eq!(g.percent, Some(25.0));
+        assert!(g.extra.is_empty());
+        let m: Movement = serde_json::from_value(serde_json::json!({ "id": "m", "kind": "OUT", "fromEmergency": true })).unwrap();
+        assert!(m.from_emergency);
+        let s: Settings = serde_json::from_value(serde_json::json!({ "_x": 1, "emergencyPct": 20 })).unwrap();
+        assert_eq!((s.id.as_str(), s.emergency_pct, s.floor_pct), ("app", 20.0, 50.0));
+        // Sin prioridad ni %, no se escriben (el celular los lee como null).
+        let back = serde_json::to_value(&serde_json::from_value::<Goal>(serde_json::json!({ "id": "h" })).unwrap()).unwrap();
+        assert!(back.get("order").is_none() && back.get("percent").is_none());
     }
 
     #[test]

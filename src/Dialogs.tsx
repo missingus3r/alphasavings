@@ -2,8 +2,11 @@ import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } 
 import * as c from "./calc";
 import type { AccountKind, Currency, MovementKind } from "./model";
 import { BANKS, KIND_LABEL } from "./model";
-import { Both, copy } from "./Home";
-import { addMovement, data, deleteAccount, deleteGoal, deleteMovement, saveAccount, saveGoal, today, toast, usd } from "./store";
+import { Both, copy, CurrencyTag, Icon, money, other, signed, YieldLines } from "./Home";
+import {
+  addMovement, config, data, deleteAccount, deleteGoal, deleteMovement, editMovement, reorderAccounts, reorderGoals,
+  saveAccount, saveGoal, saveSettings, sortedAccounts, sortedGoals, today, toast, usd,
+} from "./store";
 import { close, dialog, type Dialog, open } from "./ui";
 
 function Modal(props: { title: string; wide?: boolean; children: JSX.Element; foot?: JSX.Element }) {
@@ -48,21 +51,28 @@ const field = (label: string, el: JSX.Element, hint?: string) => (
   </label>
 );
 
+const plusDays = (iso: string, days: number) => c.isoOf(new Date(Date.parse(`${iso}T12:00:00`) + days * 86_400_000));
+
 function AccountDialog(props: { id: string | null }) {
   const old = props.id ? data.accounts.find((a) => a.id === props.id) : undefined;
   const [bank, setBank] = createSignal(old?.bank ?? "");
   const [number, setNumber] = createSignal(old?.number ?? "");
   const [cur, setCur] = createSignal<Currency>(old?.currency ?? "UYU");
   const [kind, setKind] = createSignal<AccountKind>(old?.kind ?? "SAVINGS");
-  const [rateTxt, setRateTxt] = createSignal(old?.rate ? String(old.rate).replace(".", ",") : "");
+  const [rateTxt, setRateTxt] = createSignal(old?.rate ? c.number(old.rate) : "");
   const [startDate, setStart] = createSignal(old?.startDate ?? today());
-  const [endDate, setEnd] = createSignal(old?.endDate ?? "");
+  const [endDate, setEnd] = createSignal(old?.endDate ?? plusDays(today(), 30));
   const [err, setErr] = createSignal("");
+  const termDays = () => {
+    const s = c.dayOf(startDate());
+    const e = c.dayOf(endDate());
+    return s === null || e === null ? null : e - s;
+  };
   const save = async () => {
     if (!bank().trim()) return setErr("Poné el banco.");
     const r = kind() === "SAVINGS" ? 0 : c.parseAmount(rateTxt());
     if (r === null || r < 0) return setErr("La tasa anual no es un número válido.");
-    if (kind() === "TERM" && endDate() && c.dayOf(endDate())! <= c.dayOf(startDate())!) return setErr("El vencimiento tiene que ser después del inicio.");
+    if (kind() === "TERM" && endDate() && (termDays() ?? 0) <= 0) return setErr("El vencimiento tiene que ser después del inicio.");
     await saveAccount(props.id, {
       bank: bank().trim(),
       number: number().trim(),
@@ -82,62 +92,118 @@ function AccountDialog(props: { id: string | null }) {
       <div class="chips">
         <For each={BANKS}>{(b) => <button type="button" class="chip" classList={{ on: bank() === b }} onClick={() => setBank(b)}>{b}</button>}</For>
       </div>
-      {field("Banco", <input type="text" value={bank()} onInput={(e) => setBank(e.currentTarget.value)} placeholder="BROU, Itaú, …" />)}
-      {field("Número de cuenta", <input type="text" value={number()} onInput={(e) => setNumber(e.currentTarget.value)} placeholder="001234567-00001" />)}
+      {field("Banco o billetera", <input type="text" value={bank()} onInput={(e) => setBank(e.currentTarget.value)} placeholder="BROU, Itaú, …" />)}
+      {field(kind() === "SAVINGS" ? "Número de caja de ahorro" : "Número o referencia (opcional)", <input type="text" value={number()} onInput={(e) => setNumber(e.currentTarget.value)} placeholder="001234567-00001" />)}
       <div class="row2">
-        {field("Moneda", <Seg value={cur()} onChange={setCur} options={[["UYU", "Pesos"], ["USD", "Dólares"]]} />)}
+        {field("Moneda", <Seg value={cur()} onChange={setCur} options={[["UYU", "Pesos ($)"], ["USD", "Dólares (US$)"]]} />)}
         {field("Tipo", <Seg value={kind()} onChange={setKind} options={[["SAVINGS", "Caja de ahorro"], ["TERM", "Plazo fijo"], ["INVEST", "Inversión"]]} />)}
       </div>
       <Show when={kind() !== "SAVINGS"}>
         <div class="row3">
-          {field("Tasa anual %", <input type="text" inputmode="decimal" value={rateTxt()} onInput={(e) => setRateTxt(e.currentTarget.value)} placeholder="5,5" />, kind() === "TERM" ? "Interés simple" : "Interés compuesto anual")}
-          {field("Desde", <input type="date" value={startDate()} onInput={(e) => setStart(e.currentTarget.value)} />)}
-          <Show when={kind() === "TERM"}>{field("Vence", <input type="date" value={endDate()} onInput={(e) => setEnd(e.currentTarget.value)} />)}</Show>
+          {field(kind() === "TERM" ? "Tasa del banco (% anual)" : "Rendimiento (% anual)", <input type="text" inputmode="decimal" value={rateTxt()} onInput={(e) => setRateTxt(e.currentTarget.value)} placeholder="5,5" />, kind() === "TERM" ? "Interés simple" : "Interés compuesto anual")}
+          {field(kind() === "TERM" ? "Fecha de constitución" : "Desde", <input type="date" value={startDate()} onInput={(e) => setStart(e.currentTarget.value)} />)}
+          <Show when={kind() === "TERM"}>
+            {field("Vencimiento", <input type="date" value={endDate()} onInput={(e) => setEnd(e.currentTarget.value)} />, (termDays() ?? 0) > 0 ? `Plazo: ${termDays()} días` : "Tiene que ser después del inicio")}
+          </Show>
         </div>
-        <small class="hint">El capital es el saldo de la cuenta: cargalo con «Ingresar» después de guardar.</small>
+        <small class="hint">El monto lo cargás después con «Ingresar».</small>
       </Show>
     </Modal>
   );
 }
 
-const MV_TITLE: Record<MovementKind, string> = { IN: "Ingresar", OUT: "Sacar", SET: "Fijar saldo" };
+const MV_LABEL: Record<MovementKind, string> = { IN: "Ingresar", OUT: "Sacar", SET: "Corregir" };
 
 function MovementDialog(props: { accountId: string; kind: MovementKind }) {
   const a = data.accounts.find((x) => x.id === props.accountId)!;
   const bal = c.balance(a.id, data.movements);
+  const hasFund = config().emergencyPct > 0;
+  const [mode, setMode] = createSignal<MovementKind>(props.kind);
   const [amount, setAmount] = createSignal("");
   const [note, setNote] = createSignal("");
+  const [fromFund, setFromFund] = createSignal<"no" | "si">("no");
   const [err, setErr] = createSignal("");
-  const save = async () => {
+  // Lo que se guarda, con signo; al corregir, la diferencia con el saldo de hoy.
+  const delta = () => {
     const v = c.parseAmount(amount());
-    if (v === null || (props.kind !== "SET" && v <= 0)) return setErr("Escribí un monto válido.");
-    const signed = props.kind === "IN" ? v : props.kind === "OUT" ? -v : v - bal;
-    if (props.kind === "SET" && Math.abs(signed) < 0.005) return close();
-    await addMovement(a.id, props.kind, signed, note().trim());
+    if (v === null || v < 0) return null;
+    return mode() === "IN" ? v : mode() === "OUT" ? -v : v - bal;
+  };
+  const save = async () => {
+    const d = delta();
+    if (d === null || Math.abs(d) < 0.005) return setErr(mode() === "SET" ? "Escribí el saldo correcto (distinto del actual)." : "Escribí un monto válido.");
+    await addMovement(a.id, mode(), d, note().trim(), mode() === "OUT" && fromFund() === "si");
     close();
   };
   return (
     <Modal
-      title={`${MV_TITLE[props.kind]} · ${a.bank}`}
-      foot={<><span class="err">{err()}</span><button type="button" class="btn" onClick={close}>Cancelar</button><button type="button" class="btn primary" onClick={save}>{MV_TITLE[props.kind]}</button></>}
+      title={a.bank}
+      foot={<><span class="err">{err()}</span><button type="button" class="btn" onClick={close}>Cancelar</button><button type="button" class="btn primary" onClick={save}>Guardar</button></>}
     >
-      <p class="muted">Saldo actual: <b class="num">{c.money(bal, a.currency)}</b></p>
+      <Seg value={mode()} onChange={(v) => { setMode(v); setErr(""); }} options={[["IN", "Ingresar"], ["OUT", "Sacar"], ["SET", "Corregir"]]} />
+      <p class="muted">Saldo actual: <b class="num">{money(bal, a.currency)}</b></p>
+      <Show when={mode() === "SET"}><small class="muted">Corrige el saldo sin contarlo como ingreso ni retiro.</small></Show>
       {field(
-        props.kind === "SET" ? `Saldo nuevo (${a.currency})` : `Monto (${a.currency})`,
+        mode() === "SET" ? `Saldo correcto (${a.currency})` : `Monto (${a.currency})`,
         <input type="text" inputmode="decimal" autofocus value={amount()} onInput={(e) => setAmount(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} placeholder="1.234,50" />,
-        (() => {
-          const v = c.parseAmount(amount());
-          return v === null ? undefined : `${c.money(v, a.currency)} · ${c.money(c.convert(v, a.currency, a.currency === "UYU" ? "USD" : "UYU", usd()), a.currency === "UYU" ? "USD" : "UYU")}`;
-        })(),
       )}
       {field("Nota (opcional)", <input type="text" value={note()} onInput={(e) => setNote(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} />)}
+      <Show when={mode() === "OUT" && hasFund}>
+        {field("¿De dónde sale?", <Seg value={fromFund()} onChange={setFromFund} options={[["no", "General"], ["si", "Fondo de emergencia"]]} />,
+          fromFund() === "si" ? "Baja solo el fondo; las metas quedan igual. Los próximos ingresos lo reponen primero." : "Baja todo en proporción: el fondo y lo que va a las metas.")}
+      </Show>
+      <Show when={delta() !== null && Math.abs(delta()!) >= 0.005}>
+        <div class="preview">
+          <Show
+            when={mode() !== "SET"}
+            fallback={<b class="muted">Corrección de {c.signedMoney(delta()!, a.currency)}</b>}
+          >
+            <b classList={{ up: delta()! >= 0, down: delta()! < 0 }}>
+              {c.signedMoney(delta()!, a.currency)}
+              <Show when={Math.abs(bal) >= 0.005}> ({c.percent((delta()! / bal) * 100)})</Show>
+            </b>
+          </Show>
+          <small class="muted">Queda en {c.money(bal + delta()!, a.currency)} · {c.money(c.convert(bal + delta()!, a.currency, other(a.currency), usd()), other(a.currency))}</small>
+        </div>
+      </Show>
+    </Modal>
+  );
+}
+
+const KIND_ROW: Record<MovementKind, string> = { IN: "Ingreso", OUT: "Retiro", SET: "Corrección" };
+
+/** Corrige un movimiento ya cargado: cambia el monto o la nota sin sumar otro movimiento. */
+function EditMovementDialog(props: { accountId: string; movementId: string }) {
+  const a = data.accounts.find((x) => x.id === props.accountId);
+  const m = data.movements.find((x) => x.id === props.movementId);
+  if (!a || !m) return <Modal title="Movimiento">Ya no existe.</Modal>;
+  const [amount, setAmount] = createSignal(c.number(Math.abs(m.amount)));
+  const [note, setNote] = createSignal(m.note);
+  const [err, setErr] = createSignal("");
+  const save = async () => {
+    const v = c.parseAmount(amount());
+    if (v === null || v <= 0) return setErr("Escribí un monto válido.");
+    // Ingreso positivo, retiro negativo; una corrección conserva el signo que tenía.
+    await editMovement(m.id, m.amount < 0 ? -v : v, note());
+    close();
+  };
+  return (
+    <Modal
+      title={`Editar ${KIND_ROW[m.kind].toLowerCase()}`}
+      foot={<><span class="err">{err()}</span><button type="button" class="btn" onClick={close}>Cancelar</button><button type="button" class="btn primary" onClick={save}>Guardar</button></>}
+    >
+      <p class="muted">Antes: <b class="num">{c.signedMoney(m.amount, a.currency)}</b> · {new Date(m.at).toLocaleDateString("es-UY")}</p>
+      {field(`Monto (${a.currency})`, <input type="text" inputmode="decimal" autofocus value={amount()} onInput={(e) => setAmount(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} />)}
+      {field("Nota", <input type="text" value={note()} onInput={(e) => setNote(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} />)}
+      <small class="muted">Se corrige este movimiento: no se agrega un ingreso ni un retiro nuevo.</small>
     </Modal>
   );
 }
 
 function Detail(props: { id: string }) {
-  const a = () => data.accounts.find((x) => x.id === props.id);
+  const a = () => data.accounts.find((x) => x.id === props.id && !x.deleted);
   const self: Dialog = { type: "detail", id: props.id };
+  const splits = () => (config().emergencyPct > 0 ? c.allocate(data, usd(), config().emergencyPct, config().floorPct).splits : {});
   return (
     <Show when={a()} fallback={<Modal title="Cuenta">La cuenta ya no existe.</Modal>}>
       {(acc) => {
@@ -149,44 +215,71 @@ function Detail(props: { id: string }) {
             title={`${acc().bank} · ${KIND_LABEL[acc().kind] ?? acc().kind}`}
             foot={
               <>
-                <button type="button" class="btn danger" onClick={() => open({ type: "confirm", text: `¿Borrar la cuenta ${acc().bank} ${acc().number} y todos sus movimientos? Se borra también en el celular.`, ok: "Borrar cuenta", run: () => deleteAccount(acc().id) })}>Borrar cuenta</button>
+                <button type="button" class="btn danger" onClick={() => open({ type: "confirm", text: `¿Borrar ${acc().bank} ${acc().number} y todos sus movimientos? Se borra también en el celular.`, ok: "Borrar cuenta", run: () => deleteAccount(acc().id) })}>Borrar cuenta</button>
+                <button type="button" class="btn" onClick={() => open({ type: "account", id: acc().id }, self)}>Editar cuenta</button>
                 <span class="grow" />
-                <button type="button" class="btn" onClick={() => open({ type: "account", id: acc().id }, self)}>Editar</button>
-                <button type="button" class="btn" onClick={() => open({ type: "movement", accountId: acc().id, kind: "SET" }, self)}>Fijar saldo</button>
-                <button type="button" class="btn" onClick={() => open({ type: "movement", accountId: acc().id, kind: "OUT" }, self)}>Sacar</button>
-                <button type="button" class="btn primary" onClick={() => open({ type: "movement", accountId: acc().id, kind: "IN" }, self)}>Ingresar</button>
+                <button type="button" class="btn fill-accent" onClick={() => open({ type: "movement", accountId: acc().id, kind: "SET" }, self)}>Corregir</button>
+                <button type="button" class="btn fill-down" onClick={() => open({ type: "movement", accountId: acc().id, kind: "OUT" }, self)}>− Sacar</button>
+                <button type="button" class="btn fill-up" onClick={() => open({ type: "movement", accountId: acc().id, kind: "IN" }, self)}>+ Ingresar</button>
               </>
             }
           >
-            <div class="detail-top">
-              <div>
-                <small>Número</small>
-                <div class="acc-number"><span class="num">{acc().number || "sin número"}</span><Show when={acc().number}><button type="button" class="btn tiny" onClick={() => copy(acc().number)}>Copiar</button></Show><span class="cur">{acc().currency}</span></div>
+            <div class="detail-head">
+              <div class="detail-title">
+                <b class="num detail-value">{money(y().value, acc().currency)}</b>
+                <CurrencyTag cur={acc().currency} />
               </div>
-              <div><small>{acc().kind === "SAVINGS" ? "Saldo" : "Vale hoy"}</small><Both v={y().value} cur={acc().currency} /></div>
+              <small class="muted num">≈ {money(c.convert(y().value, acc().currency, other(acc().currency), usd()), other(acc().currency))}</small>
+              <Show when={acc().number}>
+                <button type="button" class="acc-number" title="Copiar el número" onClick={() => copy(acc().number)}>
+                  <span class="num">{acc().number}</span>
+                  <b class="accent-text">Copiar</b>
+                </button>
+              </Show>
+              <div class="acc-lines"><YieldLines a={acc()} /></div>
+            </div>
+            <Show when={acc().kind !== "SAVINGS"}>
+            <div class="detail-top">
               <Show when={acc().kind !== "SAVINGS"}>
                 <div><small>Capital</small><Both v={y().capital} cur={acc().currency} /></div>
-                <div><small>Interés ganado ({String(acc().rate).replace(".", ",")} % anual)</small><Both v={y().earned} cur={acc().currency} /></div>
+                <div><small>Interés ganado ({c.number(acc().rate)} % anual)</small><Both v={y().earned} cur={acc().currency} /></div>
               </Show>
-              <Show when={acc().kind === "TERM"}>
-                <div><small>Vencimiento</small><b>{acc().endDate ? c.dateLabel(acc().endDate) : "sin fecha"}</b><Show when={y().daysToEnd !== null}><small>{c.timeLeft(y().daysToEnd!)}</small></Show></div>
-                <Show when={y().atEnd !== null}><div><small>Total al vencimiento</small><Both v={y().capital + y().atEnd!} cur={acc().currency} /></div></Show>
+              <Show when={acc().kind === "TERM" && y().atEnd !== null}>
+                <div><small>Total al vencimiento</small><Both v={y().capital + y().atEnd!} cur={acc().currency} /></div>
               </Show>
               <Show when={acc().kind !== "SAVINGS" && acc().startDate}><div><small>Desde</small><b>{c.dateLabel(acc().startDate)}</b></div></Show>
             </div>
-            <h4>Historial</h4>
-            <Show when={hist().length} fallback={<p class="empty">Sin movimientos todavía.</p>}>
+            </Show>
+            <h4>Movimientos</h4>
+            <Show when={hist().length} fallback={<p class="empty">Todavía no hay.</p>}>
+              <small class="muted">Tocá uno para corregir el monto o la nota.</small>
               <div class="hist">
                 <For each={hist()}>
-                  {(h) => (
-                    <div class="hist-row">
-                      <span class="hist-date">{new Date(h.movement.at).toLocaleString("es-UY", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</span>
-                      <span class="hist-kind">{h.movement.kind === "SET" ? "Ajuste" : h.movement.amount >= 0 ? "Ingreso" : "Retiro"}{h.movement.note ? ` · ${h.movement.note}` : ""}</span>
-                      <b class="num" classList={{ up: h.movement.amount >= 0, down: h.movement.amount < 0 }}>{c.signedMoney(h.movement.amount, acc().currency)}</b>
-                      <span class="num hist-pct">{h.pct === null ? "" : c.percent(h.pct)}</span>
-                      <button type="button" class="btn tiny ghost" title="Borrar este movimiento" onClick={() => open({ type: "confirm", text: `¿Borrar el movimiento de ${c.signedMoney(h.movement.amount, acc().currency)}?`, ok: "Borrar", run: () => deleteMovement(h.movement.id) }, self)}>✕</button>
-                    </div>
-                  )}
+                  {(h) => {
+                    const m = h.movement;
+                    const fix = m.kind === "SET";
+                    const sp = () => splits()[m.id];
+                    return (
+                      <div class="hist-row" role="button" tabIndex={0} title="Corregir el monto o la nota" onClick={() => open({ type: "editMovement", accountId: acc().id, movementId: m.id }, self)} onKeyDown={(e) => e.key === "Enter" && open({ type: "editMovement", accountId: acc().id, movementId: m.id }, self)}>
+                        <i class="dot" classList={{ up: !fix && m.amount >= 0, down: !fix && m.amount < 0 }} />
+                        <span class="hist-main">
+                          <b class="num" classList={{ up: !fix && m.amount >= 0, down: !fix && m.amount < 0, muted: fix }}>
+                            {signed(m.amount, acc().currency)}
+                            <Show when={h.pct !== null}><span class="hist-pct"> {c.percent(h.pct!)}</span></Show>
+                          </b>
+                          <small class="muted">
+                            {new Date(m.at).toLocaleString("es-UY", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} · {KIND_ROW[m.kind] ?? m.kind}
+                            {m.fromEmergency ? " · del fondo de emergencia" : ""}
+                            {m.note ? ` · ${m.note}` : ""}
+                          </small>
+                          <Show when={sp() && (sp()!.toFund > 0.5 || sp()!.toGoals > 0.5)}>
+                            <small class="accent-text">→ {money(sp()!.toGoals, "UYU")} a metas · {money(sp()!.toFund, "UYU")} al fondo</small>
+                          </Show>
+                        </span>
+                        <button type="button" class="btn tiny ghost" title="Borrar este movimiento" onClick={(e) => { e.stopPropagation(); open({ type: "confirm", text: `¿Borrar el movimiento de ${c.signedMoney(m.amount, acc().currency)}?`, ok: "Borrar", run: () => deleteMovement(m.id) }, self); }}>✕</button>
+                      </div>
+                    );
+                  }}
                 </For>
               </div>
             </Show>
@@ -199,19 +292,34 @@ function Detail(props: { id: string }) {
 
 function GoalDialog(props: { id: string | null }) {
   const old = props.id ? data.goals.find((g) => g.id === props.id) : undefined;
-  const nextYear = () => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return c.isoOf(d); };
+  const count = sortedGoals().length;
+  const maxPrio = old ? count : count + 1;
+  const currentPrio = old ? sortedGoals().findIndex((g) => g.id === old.id) + 1 : maxPrio;
+  const sixMonths = () => { const d = new Date(); d.setMonth(d.getMonth() + 6); return c.isoOf(d); };
   const [name, setName] = createSignal(old?.name ?? "");
   const [target, setTarget] = createSignal(old ? c.number(old.target) : "");
   const [cur, setCur] = createSignal<Currency>(old?.currency ?? "USD");
-  const [deadline, setDeadline] = createSignal(old?.deadline ?? nextYear());
+  const [deadline, setDeadline] = createSignal(old?.deadline ?? sixMonths());
   const [acc, setAcc] = createSignal<string>(old?.accountId ?? "");
+  const [prio, setPrio] = createSignal(String(Math.min(Math.max(currentPrio, 1), maxPrio)));
+  const [pctTxt, setPctTxt] = createSignal(old?.percent != null ? c.number(old.percent) : "");
   const [err, setErr] = createSignal("");
+  const pct = () => {
+    if (!pctTxt().trim()) return null;
+    const v = c.parseAmount(pctTxt());
+    return v !== null && v >= 0 && v <= 100 ? v : undefined; // undefined = mal escrito
+  };
+  const others = c.assignedPercent(data.goals.filter((g) => g.id !== props.id));
   const save = async () => {
     const t = c.parseAmount(target());
-    if (!name().trim()) return setErr("Poné un nombre.");
+    const p = Number(prio());
+    if (!name().trim()) return setErr("Poné para qué es.");
     if (t === null || t <= 0) return setErr("El monto no es válido.");
     if (!c.dayOf(deadline())) return setErr("Elegí la fecha.");
-    await saveGoal(props.id, { name: name().trim(), target: t, currency: cur(), deadline: deadline(), accountId: acc() || null });
+    if (!Number.isInteger(p) || p < 1 || p > maxPrio) return setErr(`La prioridad va de 1 a ${maxPrio}.`);
+    if (pct() === undefined) return setErr("El porcentaje va de 0 a 100.");
+    const percent = pct() ?? null;
+    await saveGoal(props.id, { name: name().trim(), target: t, currency: cur(), deadline: deadline(), accountId: percent !== null ? null : acc() || null, percent }, p);
     close();
   };
   return (
@@ -226,20 +334,116 @@ function GoalDialog(props: { id: string | null }) {
         </>
       }
     >
-      {field("Nombre", <input type="text" value={name()} onInput={(e) => setName(e.currentTarget.value)} placeholder="Viaje, auto, colchón…" />)}
+      {field("Para qué", <input type="text" value={name()} onInput={(e) => setName(e.currentTarget.value)} placeholder="Viaje, auto, colchón…" />)}
       <div class="row2">
-        {field("Monto", <input type="text" inputmode="decimal" value={target()} onInput={(e) => setTarget(e.currentTarget.value)} placeholder="5.000" />, (() => { const v = c.parseAmount(target()); return v === null ? undefined : `≈ ${c.money(c.convert(v, cur(), cur() === "UYU" ? "USD" : "UYU", usd()), cur() === "UYU" ? "USD" : "UYU")}`; })())}
-        {field("Moneda", <Seg value={cur()} onChange={setCur} options={[["UYU", "Pesos"], ["USD", "Dólares"]]} />)}
+        {field("Monto objetivo", <input type="text" inputmode="decimal" value={target()} onInput={(e) => setTarget(e.currentTarget.value)} placeholder="5.000" />, (() => { const v = c.parseAmount(target()); return v === null ? undefined : `= ${c.money(c.convert(v, cur(), other(cur()), usd()), other(cur()))} al dólar de hoy`; })())}
+        {field("Moneda", <Seg value={cur()} onChange={setCur} options={[["UYU", "Pesos ($)"], ["USD", "Dólares (US$)"]]} />)}
       </div>
-      <div class="row2">
-        {field("Para el", <input type="date" value={deadline()} onInput={(e) => setDeadline(e.currentTarget.value)} />)}
-        {field(
-          "Cuenta",
-          <select value={acc()} onChange={(e) => setAcc(e.currentTarget.value)}>
-            <option value="">Todas las cuentas</option>
-            <For each={data.accounts.filter((a) => !a.deleted)}>{(a) => <option value={a.id}>{a.bank} {a.number} ({a.currency})</option>}</For>
-          </select>,
-        )}
+      <div class="row3">
+        {field("Fecha límite", <input type="date" value={deadline()} min={today()} onInput={(e) => setDeadline(e.currentTarget.value)} />)}
+        {field(`Prioridad (1 a ${maxPrio})`, <input type="number" min={1} max={maxPrio} step={1} value={prio()} onInput={(e) => setPrio(e.currentTarget.value)} />, "La #1 recibe primero su cuota del mes")}
+        {field("% de los ahorros (opcional)", <input type="text" inputmode="decimal" value={pctTxt()} onInput={(e) => setPctTxt(e.currentTarget.value)} placeholder="25" />)}
+      </div>
+      <Show
+        when={typeof pct() === "number"}
+        fallback={
+          <>
+            <small class="muted">Sin porcentaje, la meta cuenta todo lo de la cuenta elegida.</small>
+            {field(
+              "Cuenta con la que ahorrás",
+              <select value={acc()} onChange={(e) => setAcc(e.currentTarget.value)}>
+                <option value="">Todas las cuentas</option>
+                <For each={sortedAccounts()}>{(a) => <option value={a.id}>{a.bank} {a.number} ({a.currency})</option>}</For>
+              </select>,
+            )}
+          </>
+        }
+      >
+        <small classList={{ down: others + (pct() as number) > 100.005, muted: others + (pct() as number) <= 100.005 }}>
+          Le tocan {money((c.available(data, cur(), usd(), today(), config().emergencyPct, config().floorPct) * (pct() as number)) / 100, cur())} de lo que tenés hoy · entre todas las metas: {c.number(others + (pct() as number))} %
+        </small>
+      </Show>
+    </Modal>
+  );
+}
+
+/** Porcentaje del total que se aparta como fondo de emergencia, y su piso. */
+function EmergencyDialog() {
+  const cfg = config();
+  const [pctTxt, setPctTxt] = createSignal(cfg.emergencyPct > 0 ? c.number(cfg.emergencyPct) : "");
+  const [floorTxt, setFloorTxt] = createSignal(c.number(cfg.floorPct));
+  const [err, setErr] = createSignal("");
+  const pct = () => (pctTxt().trim() ? c.parseAmount(pctTxt()) : 0);
+  const floor = () => c.parseAmount(floorTxt());
+  const okPct = () => pct() !== null && pct()! >= 0 && pct()! <= 100;
+  const okFloor = () => floor() !== null && floor()! >= 0 && floor()! <= 100;
+  const save = async () => {
+    if (!okPct()) return setErr("El porcentaje va de 0 a 100.");
+    if (!okFloor()) return setErr("El piso va de 0 a 100.");
+    await saveSettings(pct()!, floor()!);
+    close();
+  };
+  return (
+    <Modal
+      title="Fondo de emergencia"
+      foot={<><span class="err">{err()}</span><button type="button" class="btn" onClick={close}>Cancelar</button><button type="button" class="btn primary" onClick={save}>Guardar</button></>}
+    >
+      <p class="muted">Qué parte de tus ahorros queda apartada para emergencias. Se sincroniza con el celular.</p>
+      {field("Porcentaje (%)", <input type="text" inputmode="decimal" autofocus value={pctTxt()} onInput={(e) => setPctTxt(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} placeholder="0" />)}
+      <div class="chips">
+        <For each={[0, 10, 20, 30, 50]}>{(v) => <button type="button" class="chip" classList={{ on: (pct() ?? -1) === v }} onClick={() => setPctTxt(v === 0 ? "" : c.number(v))}>{v} %</button>}</For>
+      </div>
+      <Show when={okPct()}><b class="num">= {money((c.total(data, "UYU", usd(), today()) * pct()!) / 100, "UYU")}</b></Show>
+      {field("Piso mínimo (% del fondo)", <input type="text" inputmode="decimal" value={floorTxt()} onInput={(e) => setFloorTxt(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} />)}
+      <small class="muted">Cada ingreso cubre primero la cuota del mes de las metas (por prioridad); lo que sobra repone el fondo. Si el fondo queda por debajo del piso, se repone eso antes. Un retiro «del fondo» baja solo el fondo.</small>
+    </Modal>
+  );
+}
+
+/** Ordenar arrastrando (o con las flechas). En las metas, el orden es la prioridad. */
+function ReorderDialog(props: { what: "accounts" | "goals" }) {
+  const goals = props.what === "goals";
+  const start: [string, string][] = goals ? sortedGoals().map((g) => [g.id, g.name]) : sortedAccounts().map((a) => [a.id, `${a.bank}  ·  ${a.currency}`]);
+  const [list, setList] = createSignal(start);
+  const [drag, setDrag] = createSignal<string | null>(null);
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= list().length || from === to) return;
+    const l = [...list()];
+    l.splice(to, 0, l.splice(from, 1)[0]);
+    setList(l);
+  };
+  const done = async () => {
+    const ids = list().map(([id]) => id);
+    await (goals ? reorderGoals(ids) : reorderAccounts(ids));
+    close();
+  };
+  return (
+    <Modal
+      title={goals ? "Prioridad de las metas" : "Ordenar cuentas"}
+      foot={<><button type="button" class="btn" onClick={close}>Cancelar</button><button type="button" class="btn primary" onClick={done}>Listo</button></>}
+    >
+      <small class="muted">Arrastrá desde la manija ≡, o usá las flechas.{goals ? " La #1 recibe primero su cuota del mes." : ""}</small>
+      <div class="reorder">
+        <For each={list()}>
+          {([id, label], i) => (
+            <div
+              class="reorder-row"
+              classList={{ dragging: drag() === id }}
+              draggable={true}
+              onDragStart={(e) => { setDrag(id); e.dataTransfer?.setData("text/plain", id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }}
+              onDragEnter={(e) => { e.preventDefault(); const from = list().findIndex(([x]) => x === drag()); if (from >= 0) move(from, i()); }}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => e.preventDefault()}
+              onDragEnd={() => setDrag(null)}
+            >
+              <span class="handle" aria-hidden="true">≡</span>
+              <Show when={goals}><b class="accent-text prio-n">#{i() + 1}</b></Show>
+              <span class="grow ellipsis">{label}</span>
+              <button type="button" class="icon-btn" title="Subir" disabled={i() === 0} onClick={() => move(i(), i() - 1)}><Icon d="M7.41,15.41L12,10.83l4.59,4.58L18,14l-6,-6 -6,6z" /></button>
+              <button type="button" class="icon-btn" title="Bajar" disabled={i() === list().length - 1} onClick={() => move(i(), i() + 1)}><Icon d="M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6 1.41,-1.41z" /></button>
+            </div>
+          )}
+        </For>
       </div>
     </Modal>
   );
@@ -263,8 +467,11 @@ export function Dialogs() {
         <Switch>
           <Match when={d.type === "account" && d}>{(x) => <AccountDialog id={x().id} />}</Match>
           <Match when={d.type === "movement" && d}>{(x) => <MovementDialog accountId={x().accountId} kind={x().kind} />}</Match>
+          <Match when={d.type === "editMovement" && d}>{(x) => <EditMovementDialog accountId={x().accountId} movementId={x().movementId} />}</Match>
           <Match when={d.type === "detail" && d}>{(x) => <Detail id={x().id} />}</Match>
           <Match when={d.type === "goal" && d}>{(x) => <GoalDialog id={x().id} />}</Match>
+          <Match when={d.type === "emergency"}><EmergencyDialog /></Match>
+          <Match when={d.type === "reorder" && d}>{(x) => <ReorderDialog what={x().what} />}</Match>
           <Match when={d.type === "confirm" && d}>{(x) => <Confirm text={x().text} ok={x().ok} run={x().run} />}</Match>
         </Switch>
       )}

@@ -4,14 +4,29 @@ import { listen } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { todayIso } from "./calc";
-import type { Account, AccountKind, Currency, Goal, Movement, MovementKind, Snapshot, SyncStatus } from "./model";
+import { byOrder, byPriority } from "./calc";
+import type { Account, AccountKind, Currency, Goal, Movement, MovementKind, Settings, Snapshot, SyncStatus } from "./model";
+import { configOf } from "./model";
 
-export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [] });
+export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [] });
+/** Fondo de emergencia y piso vigentes (viajan con los datos). */
+export const config = () => configOf(data);
 export const [status, setStatus] = createSignal<SyncStatus>({ state: "idle", at: 0, reason: null });
 export const [ready, setReady] = createSignal(false);
 export const [page, setPage] = createSignal<"home" | "settings">("home");
 export const [now, setNow] = createSignal(Date.now());
 export const today = () => todayIso(new Date(now()));
+// ---- Preferencias de esta PC (no viajan): ocultar montos, cuentas compactas y secciones plegadas.
+const pref = (k: string) => localStorage.getItem(`alphasavings.${k}`) === "1";
+function prefSignal(k: string) {
+  const [get, set] = createSignal(pref(k));
+  return [get, () => { const v = !get(); localStorage.setItem(`alphasavings.${k}`, v ? "1" : "0"); set(v); }] as const;
+}
+export const [hidden, toggleHidden] = prefSignal("hideAmounts");
+export const [compact, toggleCompact] = prefSignal("compactAccounts");
+export const [goalsFolded, toggleGoalsFolded] = prefSignal("goalsFolded");
+export const [emergencyFolded, toggleEmergencyFolded] = prefSignal("emergencyFolded");
+
 export const [toasts, setToasts] = createSignal<{ id: number; text: string; kind: string }[]>([]);
 
 export function toast(text: string, kind = "info") {
@@ -51,7 +66,7 @@ async function refreshRate(force = false) {
 const uuid = () => crypto.randomUUID();
 const stamp = () => Date.now();
 
-async function put(coll: "cuentas" | "movimientos" | "metas", item: Account | Movement | Goal) {
+async function put(coll: "cuentas" | "movimientos" | "metas" | "ajustes", item: Account | Movement | Goal | Settings) {
   try {
     const s = await invoke<Snapshot>("put", { coll, item });
     setData(reconcile(s));
@@ -89,10 +104,44 @@ export async function deleteAccount(id: string) {
   await put("cuentas", { ...JSON.parse(JSON.stringify(a)), deleted: true, updatedAt: t });
 }
 
-export async function addMovement(accountId: string, kind: MovementKind, amount: number, note: string) {
+export async function addMovement(accountId: string, kind: MovementKind, amount: number, note: string, fromEmergency = false) {
   const t = stamp();
-  await put("movimientos", { id: uuid(), accountId, amount, kind, at: t, note, updatedAt: t, deleted: false });
+  const m: Movement = { id: uuid(), accountId, amount, kind, at: t, note, updatedAt: t, deleted: false };
+  if (fromEmergency && kind === "OUT") m.fromEmergency = true;
+  await put("movimientos", m);
 }
+
+/** Corrige un movimiento ya cargado (monto o nota) sin agregar otro. */
+export async function editMovement(id: string, amount: number, note: string) {
+  const m = data.movements.find((x) => x.id === id);
+  if (m) await put("movimientos", { ...JSON.parse(JSON.stringify(m)), amount, note: note.trim(), updatedAt: stamp() });
+}
+
+/** Guarda el orden de las cuentas (0, 1, 2…) tal como quedó. */
+export async function reorderAccounts(ids: string[]) {
+  const t = stamp();
+  for (const [i, id] of ids.entries()) {
+    const a = data.accounts.find((x) => x.id === id);
+    if (a && a.order !== i) await put("cuentas", { ...JSON.parse(JSON.stringify(a)), order: i, updatedAt: t });
+  }
+}
+
+/** Orden de las metas = prioridad (1 la primera). */
+export async function reorderGoals(ids: string[]) {
+  const t = stamp();
+  for (const [i, id] of ids.entries()) {
+    const g = data.goals.find((x) => x.id === id);
+    if (g && g.order !== i + 1) await put("metas", { ...JSON.parse(JSON.stringify(g)), order: i + 1, updatedAt: t });
+  }
+}
+
+/** Fondo de emergencia (% del total) y su piso (% del objetivo). Se sincroniza con Mongo. */
+export async function saveSettings(emergencyPct: number, floorPct: number) {
+  await put("ajustes", { ...JSON.parse(JSON.stringify(config())), id: "app", emergencyPct, floorPct, updatedAt: stamp() });
+}
+
+export const sortedAccounts = () => byOrder(data.accounts);
+export const sortedGoals = () => byPriority(data.goals);
 
 export async function deleteMovement(id: string) {
   const m = data.movements.find((x) => x.id === id);
@@ -105,12 +154,22 @@ export interface GoalForm {
   currency: Currency;
   deadline: string;
   accountId: string | null;
+  /** null = cuenta todo lo de su cuenta (o de todas). */
+  percent: number | null;
 }
 
-export async function saveGoal(id: string | null, f: GoalForm) {
+/** Guarda la meta en la prioridad elegida (1 = la primera) y corre a las demás, como el celular. */
+export async function saveGoal(id: string | null, f: GoalForm, priority: number) {
   const old = id ? data.goals.find((g) => g.id === id) : undefined;
   const t = stamp();
-  await put("metas", old ? { ...JSON.parse(JSON.stringify(old)), ...f, updatedAt: t } : { id: uuid(), createdAt: t, updatedAt: t, deleted: false, ...f });
+  const g: Goal = old ? { ...JSON.parse(JSON.stringify(old)), ...f, updatedAt: t } : { id: uuid(), createdAt: t, updatedAt: t, deleted: false, ...f };
+  if (g.percent == null) delete g.percent;
+  const ordered: Goal[] = byPriority(data.goals.filter((x) => x.id !== g.id)).map((x) => JSON.parse(JSON.stringify(x)));
+  ordered.splice(Math.min(Math.max(priority - 1, 0), ordered.length), 0, g);
+  for (const [i, x] of ordered.entries()) {
+    if (x === g) await put("metas", { ...g, order: i + 1 });
+    else if (x.order !== i + 1) await put("metas", { ...x, order: i + 1, updatedAt: t });
+  }
 }
 
 export async function deleteGoal(id: string) {

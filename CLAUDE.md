@@ -4,10 +4,11 @@ Ahorros (cajas de ahorro, plazos fijos, inversiones y metas) en la AlphaSuite: T
 
 ## Estructura
 
-- `src/calc.ts`: todas las cuentas (saldo, % del último movimiento, historial, plazo fijo, inversión, conversión, total, metas, formato uruguayo, `parseAmount`, enmascarar URI). Es un calco de `Calc.kt` del celular: si cambia uno, cambiar el otro. Tests en `src/calc.test.ts`.
-- `src/store.ts`: estado de la interfaz, ediciones (`put` a Rust) y cotización del dólar (localStorage, cada 6 h).
-- `src/Home.tsx`, `src/Dialogs.tsx`, `src/Settings.tsx`, `src/TitleBar.tsx`: la interfaz. `src/themes.ts`: temas planos.
-- `src-tauri/src/model.rs`: modelo + mezcla (gana `updatedAt` mayor; a igualdad, lo local) + `to_push` (nunca pisa ids ilegibles).
+- `src/calc.ts`: todas las cuentas (saldo, % del último movimiento, historial, plazo fijo, inversión, conversión, total, metas, reparto inteligente `allocate` + fondo de emergencia, orden/prioridad, formato uruguayo, `parseAmount`, enmascarar URI). Es un calco de `Calc.kt` del celular: si cambia uno, cambiar el otro (los casos de `CalcTest.kt` están copiados en `src/calc.test.ts`). Diferencia: el piso del fondo se pasa como parámetro (en Kotlin es `Calc.floorPct`, global).
+- `src/store.ts`: estado de la interfaz, ediciones (`put` a Rust), preferencias de esta PC (ojito, compacto, plegados: localStorage) y cotización del dólar (localStorage, cada 6 h).
+- `src/Home.tsx`, `src/Dialogs.tsx`, `src/Settings.tsx`, `src/TitleBar.tsx`: la interfaz. `src/themes.ts`: los 17 temas de `Themes.kt` (solo fondo, tarjeta, acento, sube, baja; las letras salen de `onColor()` por contraste WCAG; `--accent-text` es el acento usado como letra). `themes.test.ts` revisa el contraste de todos.
+- Sin Mercados: esa pestaña es solo del celular.
+- `src-tauri/src/model.rs`: modelo (con `order`, `percent`, `fromEmergency` y `Settings` de la colección `ajustes`, todo del celular 0.6) + mezcla (gana `updatedAt` mayor; a igualdad, lo local) + `to_push` (nunca pisa ids ilegibles).
 - `src-tauri/src/db.rs`: Mongo (conectar, ping, leer, subir) y errores en palabras simples.
 - `src-tauri/src/config.rs`: de dónde sale la URI y `with_db`/`mask`.
 - `src-tauri/src/core.rs`: copia local `ahorros.json` (escritura atómica) y la sync. `commands.rs`: comandos. `lib.rs`: ventana, sync al abrir, cada 2 min y al cerrar.
@@ -30,11 +31,13 @@ Ajustes: «Probar conexión» (con lo escrito, o con la que está en uso) da OK 
 
 ## Gotchas
 
+- Campos del celular 0.6: `order` (cuentas 0, 1, 2…; metas = prioridad 1, 2, 3…), `percent` de la meta (con %, la meta cuenta lo que le toca en el reparto y no su cuenta; `accountId` queda null), `fromEmergency` en retiros, y `ajustes/app` con `emergencyPct` y `floorPct`. `order`/`percent` no se escriben si no hay (el celular los lee como null), y `fromEmergency` solo si es true. Un `SET` es una «corrección»: no cuenta como «Último» ni lleva %.
 - Node escribe `Date.now()` como Double: al leer, los Double enteros pasan a entero (`normalize_number`) para que `updatedAt`/`at`/`createdAt` entren en i64. Si un documento igual no se entiende, su id va a `unreadable` y **no se sube nunca** encima (fue el bug que pisaba datos en el celular).
 - Al escribir, los enteros salen como Int64 y los montos como Double (serde → bson lo hace solo con i64/f64).
 - Los campos desconocidos se guardan en `extra` (serde flatten) para no perder lo que agregue el celular.
 - Borrar una cuenta marca `deleted` en la cuenta y en todos sus movimientos.
-- Atlas corta el TLS a las IP que no están en Network Access: el driver lo ve como "server selection timeout" con TLS/EOF en el texto; `classify_selection` lo traduce a «Atlas no acepta esta IP».
+- Atlas corta el TLS a las IP que no están en Network Access: el driver lo ve como "server selection timeout" con TLS/EOF en el texto; `classify_selection` lo traduce a «Atlas no acepta esta IP». Antes mira si el texto trae un error de DNS (un host que no existe también llega como timeout): eso es «no se encontró el servidor».
+- El `ping` anda sin usuario: `db::ping` además lista las colecciones, así una URI sin usuario y contraseña da «falta el usuario y la contraseña» en vez de «conecta».
 - Al cerrar la ventana se hace una última sync (tope 8 s) y recién ahí sale; el segundo pedido de cierre pasa directo.
 - 365 días son 11,99 meses de 30,44: `timeLeft(365)` da «11 meses y 4 semanas», igual que el celular.
 - El repo es público: nada personal en código, docs ni capturas (las capturas de `docs/` usan datos inventados en `ahorros_test` y una URI de ejemplo puesta a mano en el campo).
