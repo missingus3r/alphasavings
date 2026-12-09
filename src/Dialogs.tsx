@@ -62,6 +62,8 @@ function AccountDialog(props: { id: string | null }) {
   const [rateTxt, setRateTxt] = createSignal(old?.rate ? c.number(old.rate) : "");
   const [startDate, setStart] = createSignal(old?.startDate ?? today());
   const [endDate, setEnd] = createSignal(old?.endDate ?? plusDays(today(), 30));
+  // Las inversiones nuevas arrancan con interés simple; las de antes (sin el dato) eran compuestas.
+  const [compound, setCompound] = createSignal(old?.kind === "INVEST" ? c.isCompound(old) : false);
   const [err, setErr] = createSignal("");
   const termDays = () => {
     const s = c.dayOf(startDate());
@@ -81,6 +83,7 @@ function AccountDialog(props: { id: string | null }) {
       rate: r,
       startDate: kind() === "SAVINGS" ? null : startDate() || null,
       endDate: kind() === "TERM" ? endDate() || null : null,
+      ...(kind() === "INVEST" ? { compound: compound() } : {}),
     });
     close();
   };
@@ -100,12 +103,18 @@ function AccountDialog(props: { id: string | null }) {
       </div>
       <Show when={kind() !== "SAVINGS"}>
         <div class="row3">
-          {field(kind() === "TERM" ? "Tasa del banco (% anual)" : "Rendimiento (% anual)", <input type="text" inputmode="decimal" value={rateTxt()} onInput={(e) => setRateTxt(e.currentTarget.value)} placeholder="5,5" />, kind() === "TERM" ? "Interés simple" : "Interés compuesto anual")}
+          {field(kind() === "TERM" ? "Tasa del banco (% anual)" : "Rendimiento (% anual)", <input type="text" inputmode="decimal" value={rateTxt()} onInput={(e) => setRateTxt(e.currentTarget.value)} placeholder="5,5" />, kind() === "TERM" ? "Interés simple" : undefined)}
           {field(kind() === "TERM" ? "Fecha de constitución" : "Desde", <input type="date" value={startDate()} onInput={(e) => setStart(e.currentTarget.value)} />)}
           <Show when={kind() === "TERM"}>
             {field("Vencimiento", <input type="date" value={endDate()} onInput={(e) => setEnd(e.currentTarget.value)} />, (termDays() ?? 0) > 0 ? `Plazo: ${termDays()} días` : "Tiene que ser después del inicio")}
           </Show>
         </div>
+        <Show when={kind() === "INVEST"}>
+          <label class="check">
+            <input type="checkbox" checked={compound()} onChange={(e) => setCompound(e.currentTarget.checked)} />
+            <span>Interés compuesto <small>(la ganancia se suma al capital cada día y también rinde)</small></span>
+          </label>
+        </Show>
         <small class="hint">El monto lo cargás después con «Ingresar».</small>
       </Show>
     </Modal>

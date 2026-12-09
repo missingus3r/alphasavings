@@ -97,23 +97,25 @@ interface Segment {
 
 /**
  * Con fondo de emergencia o metas con %, la franja es el reparto (fondo, cada meta por prioridad,
- * lo que queda libre). Si no hay nada de eso, muestra en qué cuentas está la plata.
+ * todo repartido, sin resto). Si no hay nada de eso, muestra en qué cuentas está la plata.
  */
 function segments(): { split: boolean; list: Segment[] } {
   const cfg = config();
-  const totalUyu = c.total(data, "UYU", usd(), today());
   const pooled = sortedGoals().filter((g) => g.percent != null);
   if (cfg.emergencyPct > 0 || pooled.length) {
     const fund = c.emergency(data, "UYU", usd(), today(), cfg.emergencyPct, cfg.floorPct);
-    const alloc = c.allocate(data, usd(), cfg.emergencyPct, cfg.floorPct).goals;
+    const alloc = c.allocate(data, usd(), cfg.emergencyPct, cfg.floorPct, today()).goals;
     const list: Segment[] = [];
     if (cfg.emergencyPct > 0) list.push({ key: "fund", label: `Fondo de emergencia (${c.number(cfg.emergencyPct)} %)`, value: fund, kind: "fund", step: 0, onClick: () => open({ type: "emergency" }) });
     pooled.forEach((g, i) => {
       const prio = sortedGoals().findIndex((x) => x.id === g.id) + 1;
       list.push({ key: g.id, label: `${prio}. ${g.name}`, value: Math.max(0, alloc[g.id] ?? 0), kind: "goal", step: i, onClick: () => open({ type: "goal", id: g.id }) });
     });
-    const used = list.reduce((s, x) => s + x.value, 0);
-    list.push({ key: "free", label: "Sin asignar", value: Math.max(0, totalUyu - used), kind: "free", step: 0 });
+    // Sin metas con %, lo que pasa del fondo no tiene a quién ir: se muestra como libre.
+    if (!pooled.length) {
+      const free = c.total(data, "UYU", usd(), today()) - fund;
+      if (free > 0.005) list.push({ key: "free", label: "Libre (sin metas con %)", value: free, kind: "free", step: 0 });
+    }
     return { split: true, list };
   }
   return {
@@ -242,8 +244,8 @@ export function YieldLines(props: { a: Account }) {
   };
   return (
     <Show when={props.a.kind !== "SAVINGS"}>
-      <small class="muted">{KIND_LABEL[props.a.kind]} al {c.number(props.a.rate)} % anual, capital {money(y().capital, cur())}</small>
-      <Show when={props.a.kind === "TERM"} fallback={<small class="up">Ganancia estimada {signed(y().earned, cur())}</small>}>
+      <small class="muted">{KIND_LABEL[props.a.kind]} al {c.number(props.a.rate)} % anual{props.a.kind === "INVEST" ? (c.isCompound(props.a) ? ", compuesto" : ", simple") : ""}, capital {money(y().capital, cur())}</small>
+      <Show when={props.a.kind === "TERM"} fallback={<span class="tag-est" title="Lo que habría rendido hasta hoy según la tasa: no es un ingreso">Ganancia estimada <b class="num">{signed(y().earned, cur())}</b></span>}>
         <small class="up">Interés ganado {signed(y().earned, cur())}, al vencer {signed(y().atEnd ?? 0, cur())}</small>
         <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
           Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "(sin fecha)"}{left() ? `, ${left()}` : ""}

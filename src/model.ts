@@ -18,6 +18,8 @@ export interface Account {
   endDate: string | null;
   /** Lugar en la lista (se cambia arrastrando). Sin valor = por fecha de creación. */
   order?: number | null;
+  /** Inversión: true = interés compuesto (se capitaliza cada día); false = simple. Sin valor = compuesto (como antes). */
+  compound?: boolean;
   [extra: string]: unknown;
 }
 

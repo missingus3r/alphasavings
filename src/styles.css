@@ -24,6 +24,17 @@ select option { background: var(--surface2); }
 ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 3px solid transparent; background-clip: padding-box; }
 .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .up { color: var(--up); }
+/* Ganancia estimada de una inversión: etiqueta ámbar con borde punteado, para no confundirla con los ingresos (verde). */
+.tag-est {
+  align-self: flex-start; width: fit-content; display: inline-flex; align-items: baseline; gap: 6px;
+  margin-top: 2px; padding: 2px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap;
+  color: var(--text); background: color-mix(in srgb, #e0a526 18%, var(--surface));
+  border: 1px dashed color-mix(in srgb, #e0a526 70%, var(--surface));
+}
+.tag-est b { font-weight: 700; }
+.check { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text); font-size: 13px; }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }
+.check small { color: var(--dim); }
 .down { color: var(--down); }
 .muted { color: var(--text2); }
 .accent-text { color: var(--accent-text); }

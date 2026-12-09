@@ -172,8 +172,8 @@ function YieldLines(props: { a: Account }) {
   };
   return (
     <Show when={props.a.kind !== "SAVINGS"}>
-      <small class="muted">{KIND_LABEL[props.a.kind]} · {c.number(props.a.rate)} % anual · capital {money(y().capital, cur())}</small>
-      <Show when={props.a.kind === "TERM"} fallback={<small class="up">Ganancia estimada {signed(y().earned, cur())}</small>}>
+      <small class="muted">{KIND_LABEL[props.a.kind]} · {c.number(props.a.rate)} % anual{props.a.kind === "INVEST" ? (c.isCompound(props.a) ? " · compuesto" : " · simple") : ""} · capital {money(y().capital, cur())}</small>
+      <Show when={props.a.kind === "TERM"} fallback={<span class="tag-est" title="Lo que habría rendido hasta hoy según la tasa: no es un ingreso">Ganancia estimada <b class="num">{signed(y().earned, cur())}</b></span>}>
         <small class="up">Interés ganado {signed(y().earned, cur())} · al vencer {signed(y().atEnd ?? 0, cur())}</small>
         <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
           Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "sin fecha"}{left() ? ` (${left()})` : ""}

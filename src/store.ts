@@ -85,6 +85,8 @@ export interface AccountForm {
   rate: number;
   startDate: string | null;
   endDate: string | null;
+  /** Solo inversiones. */
+  compound?: boolean;
 }
 
 export async function saveAccount(id: string | null, f: AccountForm): Promise<string> {

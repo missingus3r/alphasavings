@@ -10,7 +10,7 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
 - **Cuentas**: banco (BROU, Itaú, Santander, Scotiabank, BBVA, HSBC, Heritage, Bandes, BHU, Prex, Mercado Pago, Midinero, OCA Blue, Ripio u otro), número con botón **Copiar**, moneda y tipo:
   - **Caja de ahorro**: el saldo es la suma de los movimientos.
   - **Plazo fijo**: tasa anual, inicio y vencimiento. Interés simple hasta hoy (sin pasar del vencimiento), días que faltan y total al vencimiento.
-  - **Inversión**: tasa anual con interés compuesto desde la fecha de inicio.
+  - **Inversión**: tasa anual desde la fecha de inicio, con interés simple o compuesto (se capitaliza cada día), a elección.
 - **Movimientos**: ingresar, sacar o **corregir** el saldo (una corrección no cuenta como ingreso ni retiro). Cada movimiento muestra cuánto cambió el saldo en % respecto al anterior; en el historial se toca uno para corregir su monto o su nota, o se borra.
 - **Metas** en pesos o dólares, para todas las cuentas o una sola: cuánto tenés, cuánto te falta, % de avance y cuánto ahorrar **por mes** y **por semana** hasta la fecha. Se recalculan solas cada día. Todos los montos se ven en las dos monedas.
 - **Prioridad y orden**: cuentas y metas se ordenan arrastrando (o con flechas); en las metas, el orden es la **prioridad** (#1, #2…).

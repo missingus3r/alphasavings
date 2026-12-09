@@ -73,7 +73,7 @@ export interface Yield {
   value: number;
 }
 
-/** Plazo fijo: interés simple hasta hoy, sin pasar del vencimiento. Inversión: compuesto anual. Caja: no rinde. */
+/** Plazo fijo: interés simple hasta hoy, sin pasar del vencimiento. Inversión: compuesta (capitaliza cada día) o simple. Caja: no rinde. */
 export function yieldOf(a: Account, ms: Movement[], today: string): Yield {
   const capital = balance(a.id, ms);
   const now = dayOf(today)!;
@@ -89,12 +89,15 @@ export function yieldOf(a: Account, ms: Movement[], today: string): Yield {
   }
   if (a.kind === "INVEST") {
     const days = Math.max(0, now - start);
-    return y(capital * (Math.pow(1 + r, days / 365) - 1));
+    return y(isCompound(a) ? capital * (Math.pow(1 + r / 365, days) - 1) : (capital * r * days) / 365);
   }
   return y(0);
 }
 
 export const value = (a: Account, ms: Movement[], today: string) => yieldOf(a, ms, today).value;
+
+/** Inversión con interés compuesto: sin el dato (cuentas de antes o del celular) cuenta como compuesta. */
+export const isCompound = (a: Account) => a.compound !== false;
 
 /** `rate` = pesos por dólar. */
 export function convert(amount: number, from: Currency, to: Currency, rate: number): number {
@@ -156,10 +159,13 @@ export function byOrder(accounts: Account[]): Account[] {
  *  3. lo que sobra repone el fondo hasta su objetivo (`pct` % del total);
  *  4. el resto adelanta las metas, según su % (o en partes iguales si ninguna tiene).
  * Un retiro general baja fondo y metas en proporción; uno «del fondo», solo el fondo.
- * Una corrección hacia abajo es como un retiro general; hacia arriba no es un ingreso: queda suelta.
+ * Una corrección hacia abajo es como un retiro general; hacia arriba no es un ingreso.
+ * Con `today`, al final se cuadra con el total de las cuentas: lo que los movimientos no explican
+ * (intereses, rendimientos, correcciones hacia arriba) completa el fondo hasta su objetivo y el resto
+ * va a las metas según su %; si el total es menor, baja todo en proporción. Con metas con %, no queda nada sin repartir.
  * Todo en pesos al dólar de hoy.
  */
-export function allocate(snap: Snapshot, rate: number, pct: number, floor = 50): Allocation {
+export function allocate(snap: Snapshot, rate: number, pct: number, floor = 50, today?: string): Allocation {
   const cur = new Map(snap.accounts.filter((a) => !a.deleted).map((a) => [a.id, a.currency] as const));
   const goals = byPriority(snap.goals).filter((g) => g.percent != null);
   const pctF = clamp(pct, 0, 100) / 100;
@@ -247,13 +253,31 @@ export function allocate(snap: Snapshot, rate: number, pct: number, floor = 50):
       loose += v;
     }
   }
+  if (today !== undefined) {
+    const tu = total(snap, "UYU", rate, today);
+    // Lo que los movimientos no explican (intereses, rendimientos); con metas, también lo suelto.
+    const extra = tu - (fund + goalSum() + loose);
+    const diff = goals.length ? extra + loose : extra;
+    if (diff > 0) {
+      // Sin metas con %, el fondo no pasa de su objetivo: lo demás queda libre (no hay a quién dárselo).
+      const toFund = Math.min(diff, Math.max(0, tu * pctF - fund));
+      fund += toFund;
+      const rest = diff - toFund;
+      if (rest > 0) goals.forEach((goal, i) => (g[goal.id] += (rest * weights[i]) / wSum));
+    } else if (diff < 0) {
+      const pool = fund + goalSum();
+      const f = pool > 0 ? Math.max(0, Math.min(1, (pool + diff) / pool)) : 0;
+      fund *= f;
+      for (const k of Object.keys(g)) g[k] *= f;
+    }
+  }
   return { fund: Math.max(0, fund), goals: g, splits };
 }
 
 /** Fondo de emergencia hoy (no más que el total), en `to`. */
 export function emergency(snap: Snapshot, to: Currency, rate: number, today: string, pct: number, floor = 50): number {
   if (pct <= 0) return 0;
-  const fundUyu = Math.min(allocate(snap, rate, pct, floor).fund, total(snap, "UYU", rate, today));
+  const fundUyu = Math.min(allocate(snap, rate, pct, floor, today).fund, total(snap, "UYU", rate, today));
   return convert(fundUyu, "UYU", to, rate);
 }
 
@@ -279,7 +303,7 @@ export function assignedPercent(goals: Goal[]): number {
  * ahorrado es lo que le tocó en el reparto; sin %, todo lo de su cuenta (o de todas).
  */
 export function goal(g: Goal, snap: Snapshot, rate: number, today: string, emergencyPct = 0, floor = 50): GoalStatus {
-  const saved = g.percent != null ? convert(allocate(snap, rate, emergencyPct, floor).goals[g.id] ?? 0, "UYU", g.currency, rate) : total(snap, g.currency, rate, today, g.accountId ?? null);
+  const saved = g.percent != null ? convert(allocate(snap, rate, emergencyPct, floor, today).goals[g.id] ?? 0, "UYU", g.currency, rate) : total(snap, g.currency, rate, today, g.accountId ?? null);
   const remaining = Math.max(0, g.target - saved);
   const now = dayOf(today)!;
   const days = (dayOf(g.deadline) ?? now) - now;

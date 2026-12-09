@@ -41,10 +41,20 @@ describe("plazo fijo e inversión", () => {
     expect(c.yieldOf(term, ms, "2027-06-01").daysToEnd).toBeLessThan(0);
     expect(c.yieldOf(term, ms, "2025-06-01").earned).toBe(0);
   });
-  it("inversión: compuesto anual", () => {
-    const inv = acc({ kind: "INVEST", rate: 8, startDate: "2025-12-07" });
+  it("inversión compuesta (sin el dato o marcada): capitaliza cada día", () => {
+    for (const inv of [acc({ kind: "INVEST", rate: 8, startDate: "2025-12-07" }), acc({ kind: "INVEST", rate: 8, startDate: "2025-12-07", compound: true })]) {
+      expect(c.yieldOf(inv, ms, "2026-12-07").earned).toBeCloseTo(100_000 * (Math.pow(1 + 0.08 / 365, 365) - 1), 6);
+      expect(c.yieldOf(inv, ms, "2026-06-07").earned).toBeCloseTo(100_000 * (Math.pow(1 + 0.08 / 365, 182) - 1), 6);
+    }
+  });
+  it("inversión con interés simple", () => {
+    const inv = acc({ kind: "INVEST", rate: 8, startDate: "2025-12-07", compound: false });
     expect(c.yieldOf(inv, ms, "2026-12-07").earned).toBeCloseTo(8000, 6);
-    expect(c.yieldOf(inv, ms, "2026-06-07").earned).toBeCloseTo(100_000 * (Math.pow(1.08, 182 / 365) - 1), 6);
+    expect(c.yieldOf(inv, ms, "2026-06-07").earned).toBeCloseTo((100_000 * 0.08 * 182) / 365, 6);
+  });
+  it("compuesta rinde más que simple", () => {
+    const base = { kind: "INVEST" as const, rate: 8, startDate: "2025-12-07" };
+    expect(c.yieldOf(acc({ ...base, compound: true }), ms, "2026-06-07").earned).toBeGreaterThan(c.yieldOf(acc({ ...base, compound: false }), ms, "2026-06-07").earned);
   });
   it("caja de ahorro no rinde", () => expect(c.yieldOf(acc({ rate: 50 }), ms, "2026-12-07").earned).toBe(0));
 });
@@ -174,6 +184,17 @@ describe("correcciones, fondo de emergencia y reparto", () => {
     expect(r.goals.g).toBeCloseTo(900, 6);
     expect(r.splits["1"].toGoals).toBeCloseTo(900, 6);
     expect(r.splits["1"].toFund).toBeCloseTo(100, 6);
+  });
+
+  it("con fecha, los intereses también se reparten: fondo + metas = total", () => {
+    const jan = new Date(2026, 0, 1).getTime();
+    const g = goal({ id: "g", name: "Auto", target: 12000, currency: "UYU", deadline: "2027-01-01", order: 1, percent: 100 });
+    // Una corrección hacia arriba (no es ingreso) hace de interés: antes quedaba sin repartir.
+    const s = snapOf([mv(1000, jan, { id: "1" }), mv(500, jan + 1, { id: "2", kind: "SET" })], [g]);
+    const r = c.allocate(s, 40, 20, 50, T);
+    expect(r.fund + r.goals.g).toBeCloseTo(c.total(s, "UYU", 40, T), 6);
+    expect(r.fund).toBeCloseTo(300, 6); // el fondo llega a su 20 % del total (1.500)
+    expect(c.goal(g, s, 40, T, 20).saved).toBeCloseTo(1200, 6);
   });
 
   it("prioridad y orden: sin número van al final", () => {
