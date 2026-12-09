@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { todayIso } from "./calc";
-import { balance, byOrder, byPriority, closeTargets, dateLabel, extendPlan, isClosed } from "./calc";
+import { balance, byOrder, byPriority, canResolve, closeTargets, dateLabel, extendPlan, isClosed, retargetGoals } from "./calc";
 import type { Account, AccountKind, Currency, Goal, Movement, MovementKind, Settings, Snapshot, SyncStatus } from "./model";
 import { configOf } from "./model";
 
@@ -145,25 +145,39 @@ async function capitalizeInterest(a: Account): Promise<void> {
   if (interest > 0.005) await addMovement(a.id, "SET", Math.round(interest * 100) / 100, `Interés del plazo fijo (venció el ${dateLabel(a.endDate)})`);
 }
 
-/** Extiende un plazo vencido: suma el interés al capital y arranca de nuevo desde que venció. */
-export async function extendTerm(id: string, rate: number, end: string) {
-  const a = data.accounts.find((x) => x.id === id && !x.deleted);
-  if (!a || a.kind !== "TERM" || !a.endDate) return;
+/** Si el plazo ya no está vencido como cuando se abrió el diálogo (otro dispositivo lo resolvió), avisa y no hace nada. */
+function stillDue(id: string, expectedEnd: string): Account | null {
+  if (canResolve(data, id, expectedEnd, today())) return data.accounts.find((x) => x.id === id) ?? null;
+  toast("Este plazo fijo ya se resolvió (quizás desde otro dispositivo).", "error");
+  return null;
+}
+
+/**
+ * Extiende un plazo vencido: suma el interés al capital y arranca de nuevo desde que venció.
+ * `expectedEnd` es el vencimiento que mostraba el diálogo. Devuelve si lo hizo.
+ */
+export async function extendTerm(id: string, rate: number, end: string, expectedEnd: string): Promise<boolean> {
+  const a = stillDue(id, expectedEnd);
+  if (!a || !a.endDate) return false;
   const start = a.endDate;
   await capitalizeInterest(a);
   await put("cuentas", { ...JSON.parse(JSON.stringify(a)), startDate: start, endDate: end, rate, updatedAt: stamp() });
+  return true;
 }
 
-/** Cierra un plazo vencido: suma el interés, pasa todo a `targetId` (o a una caja nueva del mismo banco) y lo marca cerrado. */
-export async function closeTerm(id: string, targetId: string | "new") {
-  const a = data.accounts.find((x) => x.id === id && !x.deleted);
-  if (!a || a.kind !== "TERM") return;
+/**
+ * Cierra un plazo vencido: suma el interés, pasa todo a `targetId` (o a una caja nueva del mismo banco),
+ * mueve ahí las metas atadas al plazo y lo marca cerrado. Devuelve si lo hizo.
+ */
+export async function closeTerm(id: string, targetId: string | "new", expectedEnd: string): Promise<boolean> {
+  const a = stillDue(id, expectedEnd);
+  if (!a) return false;
   let to = targetId;
   if (to === "new") {
     to = await saveAccount(null, { bank: a.bank.trim(), number: "", currency: a.currency, kind: "SAVINGS", rate: 0, startDate: null, endDate: null });
   } else if (!closeTargets(data, a).options.some((x) => x.id === to)) {
     toast("Esa cuenta ya no está disponible.", "error");
-    return;
+    return false;
   }
   await capitalizeInterest(a);
   const amount = Math.round(balance(a.id, data.movements) * 100) / 100;
@@ -173,8 +187,10 @@ export async function closeTerm(id: string, targetId: string | "new") {
     await put("movimientos", { id: uuid(), accountId: a.id, amount: -amount, kind: "OUT", at: t, note: "Cierre del plazo fijo", updatedAt: t, deleted: false, transferId });
     await put("movimientos", { id: uuid(), accountId: to, amount, kind: "IN", at: t, note: `Desde el plazo fijo ${a.bank.trim()}`, updatedAt: t, deleted: false, transferId });
   }
+  for (const g of retargetGoals(data.goals, a.id, to)) await put("metas", { ...JSON.parse(JSON.stringify(g)), updatedAt: stamp() });
   const fresh = data.accounts.find((x) => x.id === id) ?? a;
   await put("cuentas", { ...JSON.parse(JSON.stringify(fresh)), closedAt: stamp(), updatedAt: stamp() });
+  return true;
 }
 
 /** Corrige un movimiento ya cargado (monto o nota) sin agregar otro. */

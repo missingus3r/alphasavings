@@ -133,6 +133,8 @@ function ExpiredDialog(props: { id: string }) {
   const a = data.accounts.find((x) => x.id === props.id && !x.deleted);
   if (!a) return <Modal title="Plazo fijo">El plazo fijo ya no existe.</Modal>;
   const plan = c.extendPlan(a, data.movements, today());
+  // El vencimiento que se ve: si al confirmar ya cambió (otro dispositivo), no se hace nada.
+  const shownEnd = a.endDate ?? "";
   const capital = c.balance(a.id, data.movements);
   const targets = c.closeTargets(data, a);
   const [mode, setMode] = createSignal<"extend" | "close">("extend");
@@ -163,12 +165,10 @@ function ExpiredDialog(props: { id: string }) {
       if (r === null || r < 0) return setErr("La tasa anual no es un número válido.");
       if (days() <= 0) return setErr("El nuevo vencimiento tiene que ser después del inicio.");
       setBusy(true);
-      await extendTerm(a.id, r, end());
-      toast(`Plazo fijo extendido hasta el ${c.dateLabel(end())}.`);
+      if (await extendTerm(a.id, r, end(), shownEnd)) toast(`Plazo fijo extendido hasta el ${c.dateLabel(end())}.`);
     } else {
       setBusy(true);
-      await closeTerm(a.id, target());
-      toast("Plazo fijo cerrado: la plata pasó a la otra cuenta.");
+      if (await closeTerm(a.id, target(), shownEnd)) toast("Plazo fijo cerrado: la plata pasó a la otra cuenta.");
     }
     finish();
   };

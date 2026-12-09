@@ -108,6 +108,19 @@ export function expiredTerms(snap: Snapshot, today: string): Account[] {
   });
 }
 
+/**
+ * El plazo sigue vencido igual que cuando se abrió el diálogo (mismo vencimiento, sin cerrar, con plata).
+ * Evita resolverlo dos veces con datos viejos (la otra PC o el celular ya lo extendió o lo cerró).
+ */
+export function canResolve(snap: Snapshot, id: string, expectedEnd: string, today: string): boolean {
+  return expiredTerms(snap, today).some((a) => a.id === id && a.endDate === expectedEnd);
+}
+
+/** Metas atadas a una cuenta que se cierra: pasan a la cuenta a la que fue la plata. Devuelve solo las que cambian. */
+export function retargetGoals(goals: Goal[], fromId: string, toId: string): Goal[] {
+  return goals.filter((g) => !g.deleted && g.accountId === fromId).map((g) => ({ ...g, accountId: toId }));
+}
+
 /** Nombre de banco comparable: sin espacios de más ni mayúsculas. */
 export const bankKey = (bank: string) => bank.trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -140,7 +153,8 @@ export function extendPlan(a: Account, ms: Movement[], _today: string): { intere
 
 /** A dónde puede ir la plata al cerrar un plazo: misma moneda; la caja del mismo banco va primero. */
 export function closeTargets(snap: Snapshot, term: Account): { preferred: Account | null; options: Account[] } {
-  const options = byOrder(snap.accounts).filter((a) => a.id !== term.id && !isClosed(a) && a.currency === term.currency);
+  // Solo cajas: en un plazo fijo o una inversión la plata «rendiría» desde su fecha de inicio, de golpe.
+  const options = byOrder(snap.accounts).filter((a) => a.id !== term.id && !isClosed(a) && a.currency === term.currency && a.kind === "SAVINGS");
   const preferred = options.find((a) => a.kind === "SAVINGS" && bankKey(a.bank) === bankKey(term.bank)) ?? null;
   return { preferred, options };
 }

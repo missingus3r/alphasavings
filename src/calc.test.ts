@@ -281,4 +281,31 @@ describe("vencimientos, transferencias y bancos", () => {
     expect(r2.preferred?.id).toBe("c3");
     expect(r2.options.map((a) => a.id)).toEqual(["c2", "c3"]);
   });
+
+  it("cerrar: no ofrece plazos fijos ni inversiones (rendirían interés con fecha atrasada)", () => {
+    const term = acc({ id: "t", bank: "Itaú", kind: "TERM" });
+    const otroPf = acc({ id: "p", bank: "Itaú", kind: "TERM" });
+    const inv = acc({ id: "i", bank: "Itaú", kind: "INVEST" });
+    const caja = acc({ id: "c", bank: "BROU" });
+    const r = c.closeTargets({ accounts: [term, otroPf, inv, caja], movements: [], goals: [], settings: [] }, term);
+    expect(r.options.map((a) => a.id)).toEqual(["c"]);
+  });
+
+  it("solo se resuelve un plazo que sigue vencido igual que cuando se abrió el diálogo", () => {
+    const term = acc({ id: "t", kind: "TERM", rate: 10, startDate: "2026-01-01", endDate: "2026-07-01" });
+    const ms = [mv(100_000, 1, { accountId: "t" })];
+    const snap = (a: Account, m = ms): Snapshot => ({ accounts: [a], movements: m, goals: [], settings: [] });
+    expect(c.canResolve(snap(term), "t", "2026-07-01", T)).toBe(true);
+    expect(c.canResolve(snap({ ...term, closedAt: 5 }), "t", "2026-07-01", T)).toBe(false);
+    expect(c.canResolve(snap({ ...term, startDate: "2026-07-01", endDate: "2027-01-01" }), "t", "2026-07-01", T)).toBe(false);
+    expect(c.canResolve(snap(term, []), "t", "2026-07-01", T)).toBe(false);
+    expect(c.canResolve(snap({ ...term, deleted: true }), "t", "2026-07-01", T)).toBe(false);
+    expect(c.canResolve(snap(term), "otro", "2026-07-01", T)).toBe(false);
+  });
+
+  it("al cerrar, las metas atadas al plazo pasan a la cuenta destino", () => {
+    const goals = [goal({ id: "g1", accountId: "t" }), goal({ id: "g2", accountId: "x" }), goal({ id: "g3", accountId: "t", deleted: true })];
+    const moved = c.retargetGoals(goals, "t", "caja");
+    expect(moved.map((g) => [g.id, g.accountId])).toEqual([["g1", "caja"]]);
+  });
 });

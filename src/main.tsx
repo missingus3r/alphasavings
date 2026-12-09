@@ -4,7 +4,7 @@ import { askNextExpired, Dialogs } from "./Dialogs";
 import { Home } from "./Home";
 import { HomeClassic } from "./HomeClassic";
 import { Settings } from "./Settings";
-import { classicHome, data, page, ready, setData, start, toasts } from "./store";
+import { classicHome, data, page, ready, setData, start, status, toasts } from "./store";
 import { applyTheme, savedTheme } from "./themes";
 import { TitleBar } from "./TitleBar";
 import { dialog, setDialog } from "./ui";
@@ -13,8 +13,16 @@ import "./styles.css";
 applyTheme(savedTheme());
 
 function App() {
-  // Al abrir la app, preguntar por los plazos fijos vencidos (una vez; los siguientes se encadenan al resolver).
-  createEffect(on(ready, (r) => { if (r) setTimeout(() => { if (!dialog()) askNextExpired(); }, 600); }, { defer: true }));
+  // Al abrir la app, preguntar por los plazos fijos vencidos, una vez y después de la primera sync (bien o mal):
+  // así no pregunta por uno que ya se resolvió en otro dispositivo. Tope de 10 s por si la sync no contesta.
+  let asked = false;
+  const askOnce = () => {
+    if (asked) return;
+    asked = true;
+    setTimeout(() => { if (!dialog()) askNextExpired(); }, 300);
+  };
+  createEffect(() => { if (ready() && (status().state === "ok" || status().state === "failed")) askOnce(); });
+  createEffect(on(ready, (r) => { if (r) setTimeout(askOnce, 10_000); }, { defer: true }));
   return (
     <>
       <TitleBar />
