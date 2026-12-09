@@ -18,6 +18,9 @@ pub const SETTINGS_ID: &str = "app";
 pub const COLL_EXPENSES: &str = "gastos";
 /// Lo que pasó con un gasto en un mes (pagado con tal monto, o que no se pagó). `_id` = "<gasto>:<AAAA-MM>".
 pub const COLL_PAYMENTS: &str = "gastos_pagos";
+/// Las listas de tipos y de tarjetas o cuentas de Gastos: un solo documento, `_id` = "listas".
+pub const COLL_EXPENSE_LISTS: &str = "gastos_listas";
+pub const EXPENSE_LISTS_ID: &str = "listas";
 
 fn uyu() -> String {
     "UYU".into()
@@ -254,6 +257,27 @@ pub struct Payment {
     pub extra: Map<String, Value>,
 }
 
+/// Tipos y tarjetas o cuentas que se ofrecen al cargar un gasto (se agregan y se quitan).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpenseLists {
+    #[serde(default = "lists_id")]
+    pub id: String,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub paid_with: Vec<String>,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+fn lists_id() -> String {
+    EXPENSE_LISTS_ID.into()
+}
 fn monthly() -> String {
     "MONTHLY".into()
 }
@@ -279,6 +303,7 @@ synced!(Goal);
 synced!(Settings);
 synced!(Expense);
 synced!(Payment);
+synced!(ExpenseLists);
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -295,6 +320,8 @@ pub struct Snapshot {
     pub expenses: Vec<Expense>,
     #[serde(default)]
     pub payments: Vec<Payment>,
+    #[serde(default)]
+    pub expense_lists: Vec<ExpenseLists>,
 }
 
 /// "Gana el más nuevo": por id queda la versión con `updatedAt` mayor (a igualdad, la local).
@@ -318,6 +345,7 @@ pub fn merge(local: &Snapshot, remote: &Snapshot) -> Snapshot {
         settings: merge_lists(&local.settings, &remote.settings),
         expenses: merge_lists(&local.expenses, &remote.expenses),
         payments: merge_lists(&local.payments, &remote.payments),
+        expense_lists: merge_lists(&local.expense_lists, &remote.expense_lists),
     }
 }
 
@@ -414,7 +442,9 @@ mod tests {
         assert_eq!(p.status, "PAID");
         // Un archivo viejo (sin gastos) se sigue leyendo.
         let s: Snapshot = serde_json::from_value(serde_json::json!({ "accounts": [] })).unwrap();
-        assert!(s.expenses.is_empty() && s.payments.is_empty());
+        assert!(s.expenses.is_empty() && s.payments.is_empty() && s.expense_lists.is_empty());
+        let l: ExpenseLists = serde_json::from_value(serde_json::json!({ "categories": ["IA"], "paidWith": ["PayPal"] })).unwrap();
+        assert_eq!((l.id.as_str(), l.paid_with.clone()), ("listas", vec!["PayPal".to_string()]));
     }
 
     #[test]

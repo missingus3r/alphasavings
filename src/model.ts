@@ -137,6 +137,16 @@ export interface Payment {
   [extra: string]: unknown;
 }
 
+/** Tipos y tarjetas o cuentas que se ofrecen en Gastos (colección `gastos_listas`, un solo documento `listas`). */
+export interface ExpenseLists {
+  id: string;
+  categories: string[];
+  paidWith: string[];
+  updatedAt: number;
+  deleted: boolean;
+  [extra: string]: unknown;
+}
+
 export interface Snapshot {
   accounts: Account[];
   movements: Movement[];
@@ -145,6 +155,7 @@ export interface Snapshot {
   /** Pueden faltar en datos viejos. */
   expenses?: Expense[];
   payments?: Payment[];
+  expenseLists?: ExpenseLists[];
 }
 
 /** Los ajustes vigentes (o los de fábrica si todavía no hay). */

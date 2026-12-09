@@ -503,3 +503,23 @@ button.hist-tr:hover { background: color-mix(in srgb, var(--surface) 70%, transp
   .shares { grid-template-columns: 1fr; }
 }
 .month-pick { display: grid; grid-template-columns: 1fr 92px; gap: 6px; }
+/* Secciones de Gastos plegables (se recuerda en esta PC). */
+.fold-head { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0 6px 0 0; margin-left: -4px; font: inherit; color: inherit; border-radius: 6px; }
+.fold-head .ico { color: var(--accent-text); }
+.fold-head:hover { color: var(--accent-text); }
+.exp-group-head { width: 100%; background: none; border: 0; text-align: left; border-radius: 6px; color: inherit; }
+.exp-group-head:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.exp-group-head .ico { color: var(--text2); }
+.hide { display: none !important; }
+/* Listas editables de tipos y tarjetas */
+.list-pick { display: flex; flex-direction: column; gap: 8px; }
+.list-pick .chips { align-items: center; }
+.chip-item { display: inline-flex; align-items: center; }
+.chip-item.editing .chip { border-top-right-radius: 0; border-bottom-right-radius: 0; cursor: default; opacity: 1; }
+.chip-x { background: var(--surface2); border: 1px solid var(--line); border-left: 0; border-radius: 0 999px 999px 0; padding: 4px 9px 4px 7px; font-size: 12px; color: var(--down); }
+.chip-x:hover { background: var(--down); color: var(--on-down); border-color: var(--down); }
+.chip-add { border-style: dashed; color: var(--accent-text); background: none; }
+.chip-new { display: inline-flex; gap: 6px; align-items: center; }
+.chip-new input { width: 200px; padding: 4px 10px; border-radius: 999px; }
+.list-edit { margin-left: 4px; }
+.list-ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--down) 12%, var(--surface)); }

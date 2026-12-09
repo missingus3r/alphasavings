@@ -27,6 +27,7 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
   - Arriba, el total del mes **pasado a pesos y a dólares**, y lo que está en cada moneda **por separado**, cuánto ya se pagó y cuánto falta, con una franja por tipo (tocá un tipo para ver solo esos).
   - La lista del mes, por día: lo automático se da por cobrado al llegar el día; lo manual se marca **pagado** (con el monto real si vino distinto) o «no se pagó este mes». Se puede mirar cualquier mes, para atrás o para adelante.
   - Si sube un precio, el monto nuevo **rige desde el mes que elijas** y los meses de antes no cambian.
+  - Los **tipos** y las **tarjetas o cuentas** se eligen de listas a las que se les agrega o se les quita (botón «Tipos y tarjetas»); cada sección y cada tipo se puede **plegar** y queda así.
   - **Métricas** del año (total, promedio por mes, mes más caro y más barato, gráfico mes a mes de pesos y dólares, por tipo, por tarjeta o cuenta, automático o manual, fijos o eventuales, los que más pesan) y el **histórico por mes**.
 - **Funciona sin conexión**: todo se guarda primero en la PC y se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar.
 
@@ -62,7 +63,7 @@ cd src-tauri && cargo test    # modelo, mezcla, URI y lectura de Mongo
 
 ## Configurar la base
 
-AlphaSavings guarda todo en una base MongoDB llamada `ahorros` (por ejemplo un cluster gratis de [MongoDB Atlas](https://www.mongodb.com/atlas)), con seis colecciones: `cuentas`, `movimientos`, `metas`, `ajustes` (un solo documento `app` con el fondo de emergencia), `gastos` y `gastos_pagos` (lo marcado en cada mes, con `_id` = `<gasto>:<AAAA-MM>`). Un documento por cosa, con `_id` igual a su `id`.
+AlphaSavings guarda todo en una base MongoDB llamada `ahorros` (por ejemplo un cluster gratis de [MongoDB Atlas](https://www.mongodb.com/atlas)), con siete colecciones: `cuentas`, `movimientos`, `metas`, `ajustes` (un solo documento `app` con el fondo de emergencia), `gastos`, `gastos_pagos` (lo marcado en cada mes, con `_id` = `<gasto>:<AAAA-MM>`) y `gastos_listas` (un documento `listas` con los tipos y las tarjetas). Un documento por cosa, con `_id` igual a su `id`.
 
 1. Abrí **Ajustes → Conexión con la base**.
 2. Pegá tu URI, por ejemplo `mongodb+srv://<usuario>:<contraseña>@<cluster>.mongodb.net/`. La contraseña se ve tapada; tocá el ojo para verla.

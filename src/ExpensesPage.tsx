@@ -6,7 +6,7 @@ import * as c from "./calc";
 import * as x from "./expenses";
 import { CurrencyTag, Icon, money } from "./Home";
 import type { Currency } from "./model";
-import { data, endedOpen, expMonth, rate, setExpMonth, setPayment, toggleEndedOpen, today, usd } from "./store";
+import { data, endedOpen, expFolded, expMonth, rate, setExpMonth, setPayment, toggleEndedOpen, toggleExpFolded, today, usd } from "./store";
 import { open } from "./ui";
 
 const PATHS = {
@@ -34,10 +34,20 @@ function Swatch(props: { cat: string }) {
   return <i class="swatch" style={{ background: catColor(props.cat) }} />;
 }
 
-function Head(props: { title: string; note?: string; children?: JSX.Element }) {
+/** Encabezado de sección. Con `fold`, el título pliega y despliega la sección (y se recuerda). */
+function Head(props: { title: string; note?: string; fold?: string; children?: JSX.Element }) {
   return (
     <div class="ledger-head">
-      <h2>{props.title}</h2>
+      <Show when={props.fold} fallback={<h2>{props.title}</h2>}>
+        {(key) => (
+          <h2>
+            <button type="button" class="fold-head" aria-expanded={!expFolded(key())} title={expFolded(key()) ? "Mostrar la sección" : "Plegar la sección"} onClick={() => toggleExpFolded(key())}>
+              <Icon d={expFolded(key()) ? PATHS.down : PATHS.up} />
+              {props.title}
+            </button>
+          </h2>
+        )}
+      </Show>
       <Show when={props.note}><span class="ledger-note">{props.note}</span></Show>
       <span class="grow" />
       {props.children}
@@ -218,15 +228,19 @@ function AllExpenses() {
   }, 0);
   return (
     <section class="ledger">
-      <Head title="Todos los gastos" note={live().length ? `${active().length} vigentes, por tipo` : undefined}>
+      <Head title="Todos los gastos" fold="all" note={live().length ? `${active().length} vigentes, por tipo` : undefined}>
+        <button type="button" class="btn ghost" onClick={() => open({ type: "expenseLists" })}>Tipos y tarjetas</button>
         <button type="button" class="btn add" onClick={() => open({ type: "expense", id: null })}>Nuevo gasto</button>
       </Head>
+      <Show when={!expFolded("all")}>
       <Show when={live().length} fallback={<p class="ledger-empty">Cargá lo que pagás todos los meses o algunas veces al año: servicios, suscripciones, la cuota del auto. Para cada uno, el monto, la moneda, el día y con qué tarjeta o cuenta.</p>}>
         <For each={groups()}>
           {([cat, ids]) => (
             <div class="exp-group">
-              <div class="exp-group-head"><Swatch cat={cat} /><b>{cat}</b><span class="muted">{ids.length}</span><span class="grow" /><span class="num muted">{money(perMonth(ids), "UYU")} por mes</span></div>
-              <div class="rows"><For each={ids}>{(id) => <ExpenseRow id={id} />}</For></div>
+              <button type="button" class="exp-group-head" aria-expanded={!expFolded(`cat:${cat}`)} title={expFolded(`cat:${cat}`) ? "Mostrar" : "Plegar"} onClick={() => toggleExpFolded(`cat:${cat}`)}>
+                <Icon d={expFolded(`cat:${cat}`) ? PATHS.down : PATHS.up} size={18} /><Swatch cat={cat} /><b>{cat}</b><span class="muted">{ids.length}</span><span class="grow" /><span class="num muted">{money(perMonth(ids), "UYU")} por mes</span>
+              </button>
+              <Show when={!expFolded(`cat:${cat}`)}><div class="rows"><For each={ids}>{(id) => <ExpenseRow id={id} />}</For></div></Show>
             </div>
           )}
         </For>
@@ -239,6 +253,7 @@ function AllExpenses() {
             <Show when={endedOpen()}><div class="rows"><For each={ended()}>{(e) => <ExpenseRow id={e.id} />}</For></div></Show>
           </div>
         </Show>
+      </Show>
       </Show>
     </section>
   );
@@ -324,12 +339,13 @@ function Metrics(props: { year: string; rows: x.MonthRow[]; yearList: x.Entry[];
   const fixed = () => x.groupBy(list(), (e) => (e.expense.freq === "MONTHLY" && !e.expense.months.length ? "Todos los meses" : "Algunos meses"), usd());
   return (
     <section class="ledger">
-      <Head title={`Métricas de ${props.year}`} note="todo pasado a pesos al dólar de hoy">
-        <div class="seg period-seg">
+      <Head title={`Métricas de ${props.year}`} fold="metrics" note="todo pasado a pesos al dólar de hoy">
+        <div class="seg period-seg" classList={{ hide: expFolded("metrics") }}>
           <button type="button" classList={{ on: period() === "month" }} onClick={() => setPeriod("month")}>{x.monthLabel(expMonth())}</button>
           <button type="button" classList={{ on: period() === "year" }} onClick={() => setPeriod("year")}>Todo {props.year}</button>
         </div>
       </Head>
+      <Show when={!expFolded("metrics")}>
       <div class="stats">
         <div><small>Total del año</small><b class="num">{money(props.yt.inUYU, "UYU")}</b><small class="num">{money(props.yt.inUSD, "USD")}</small></div>
         <div><small>Promedio por mes{props.months < 12 ? ` (${props.months} ${props.months === 1 ? "mes" : "meses"} con gastos)` : ""}</small><b class="num">{money(props.yt.inUYU / Math.max(1, props.months), "UYU")}</b><small class="num">{money(props.yt.inUSD / Math.max(1, props.months), "USD")}</small></div>
@@ -348,6 +364,7 @@ function Metrics(props: { year: string; rows: x.MonthRow[]; yearList: x.Entry[];
           return t.map((y) => ({ key: y.expense.name, value: y.value, count: 1, share: sum > 0 ? y.value / sum : 0 }));
         })()} />
       </div>
+      </Show>
     </section>
   );
 }
@@ -364,7 +381,8 @@ function HistoryTable() {
   });
   return (
     <section class="ledger">
-      <Head title="Histórico por mes" note="tocá un mes para verlo" />
+      <Head title="Histórico por mes" fold="history" note="tocá un mes para verlo" />
+      <Show when={!expFolded("history")}>
       <Show when={rows().length} fallback={<p class="ledger-empty">Cuando cargues gastos, acá queda el total de cada mes.</p>}>
         <div class="hist-table" role="table">
           <div class="hist-tr hist-th" role="row">
@@ -384,6 +402,7 @@ function HistoryTable() {
             )}
           </For>
         </div>
+      </Show>
       </Show>
     </section>
   );
@@ -413,17 +432,19 @@ export function Expenses() {
     <div class="home modern expenses">
       <Hero t={t()} year={yt()} yearName={year()} avg={yt().inUYU / usedMonths()} list={list()} filter={cat()} onFilter={setCat} />
       <section class="ledger">
-        <Head title={x.monthLabel(expMonth()).replace(/^./, (l) => l.toUpperCase())} note={list().length ? `${list().length} gastos${pendingCount() ? `, ${pendingCount()} para pagar a mano` : ""}` : undefined}>
+        <Head title={x.monthLabel(expMonth()).replace(/^./, (l) => l.toUpperCase())} fold="month" note={list().length ? `${list().length} gastos${pendingCount() ? `, ${pendingCount()} para pagar a mano` : ""}` : undefined}>
           <Show when={cat()}><button type="button" class="chip on" title="Mostrar todos los tipos" onClick={() => setCat(null)}>{cat()} ✕</button></Show>
-          <div class="seg filter-seg">
+          <div class="seg filter-seg" classList={{ hide: expFolded("month") }}>
             <For each={[["all", "Todos"], ["pending", "Falta pagar"], ["auto", "Automáticos"], ["manual", "Manuales"]] as [Filter, string][]}>
               {([v, l]) => <button type="button" classList={{ on: filter() === v }} onClick={() => setFilter(v)}>{l}</button>}
             </For>
           </div>
           <button type="button" class="btn add" onClick={() => open({ type: "expense", id: null })}>Nuevo gasto</button>
         </Head>
+        <Show when={!expFolded("month")}>
         <Show when={list().length} fallback={<p class="ledger-empty">No hay gastos en {x.monthLabel(expMonth())}.</p>}>
           <div class="rows"><For each={shown()} fallback={<p class="ledger-empty">Ninguno con ese filtro.</p>}>{(e) => <EntryRow e={e} />}</For></div>
+        </Show>
         </Show>
       </section>
       <AllExpenses />

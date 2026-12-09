@@ -13,6 +13,7 @@ export type Dialog =
   | { type: "reorder"; what: "accounts" | "goals" }
   | { type: "expense"; id: string | null }
   | { type: "expenseMonth"; id: string; month: string }
+  | { type: "expenseLists" }
   | { type: "confirm"; text: string; ok: string; run: () => void | Promise<void> };
 
 export const [dialog, setDialog] = createSignal<Dialog | null>(null);

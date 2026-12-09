@@ -5,11 +5,11 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
-import { monthOf, paymentId, withPrice } from "./expenses";
-import type { Account, AccountKind, Currency, Expense, ExpenseFreq, Goal, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
+import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, usersOf, withPrice } from "./expenses";
+import type { Account, AccountKind, Currency, Expense, ExpenseFreq, ExpenseLists, Goal, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
 import { configOf } from "./model";
 
-export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [], expenses: [], payments: [] });
+export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [], expenses: [], payments: [], expenseLists: [] });
 /** Fondo de emergencia y piso vigentes (viajan con los datos). */
 export const config = () => configOf(data);
 export const [status, setStatus] = createSignal<SyncStatus>({ state: "idle", at: 0, reason: null });
@@ -93,7 +93,7 @@ async function refreshRate(force = false) {
 const uuid = () => crypto.randomUUID();
 const stamp = () => Date.now();
 
-async function put(coll: "cuentas" | "movimientos" | "metas" | "ajustes" | "gastos" | "gastos_pagos", item: Account | Movement | Goal | Settings | Expense | Payment) {
+async function put(coll: "cuentas" | "movimientos" | "metas" | "ajustes" | "gastos" | "gastos_pagos" | "gastos_listas", item: Account | Movement | Goal | Settings | Expense | Payment | ExpenseLists) {
   try {
     const s = await invoke<Snapshot>("put", { coll, item });
     setData(reconcile(s));
@@ -259,6 +259,23 @@ export const [expMonth, setExpMonth] = createSignal(monthOf(todayIso()));
 /** Plegados en Gastos (preferencias de esta PC). */
 export const [endedOpen, toggleEndedOpen] = prefSignal("endedExpensesOpen");
 
+/** Secciones de Gastos plegadas ("month", "all", "metrics", "history" y cada tipo "cat:<nombre>"). Solo esta PC. */
+const EXP_FOLD_KEY = "alphasavings.expensesFolded";
+const [expFoldedList, setExpFoldedList] = createSignal<string[]>((() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(EXP_FOLD_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+})());
+export const expFolded = (key: string) => expFoldedList().includes(key);
+export function toggleExpFolded(key: string) {
+  const next = expFolded(key) ? expFoldedList().filter((k) => k !== key) : [...expFoldedList(), key];
+  localStorage.setItem(EXP_FOLD_KEY, JSON.stringify(next));
+  setExpFoldedList(next);
+}
+
 export interface ExpenseForm {
   name: string;
   category: string;
@@ -315,6 +332,39 @@ export async function setPayment(expenseId: string, month: string, status: Payme
   const t = stamp();
   const p: Payment = { ...(old ? JSON.parse(JSON.stringify(old)) : {}), id, expenseId, month, status, amount, currency, at: t, note: note.trim(), updatedAt: t, deleted: false };
   await put("gastos_pagos", p);
+}
+
+/** Tipos y tarjetas o cuentas que se ofrecen al cargar un gasto. */
+export const expenseLists = () => listsOf(data);
+
+function listsItem(kind: ListKind, list: string[]): ExpenseLists {
+  const cur = listsOf(data);
+  const old = listsDoc(data);
+  return { ...(old ? JSON.parse(JSON.stringify(old)) : {}), id: "listas", categories: cur.categories, paidWith: cur.paidWith, [kind]: list, updatedAt: stamp(), deleted: false };
+}
+
+/** Agrega un tipo o una tarjeta a su lista. */
+export async function addListItem(kind: ListKind, value: string) {
+  if (!value.trim()) return;
+  await put("gastos_listas", listsItem(kind, listWith(listsOf(data)[kind], value, true)));
+}
+
+/**
+ * Quita un tipo o una tarjeta de su lista. Los gastos que lo usaban quedan «Sin tipo» o «Sin definir»;
+ * todo se guarda de una vez.
+ */
+export async function removeListItem(kind: ListKind, value: string) {
+  const t = stamp();
+  const field = kind === "categories" ? "category" : "paidWith";
+  const items = [
+    ...usersOf(data, kind, value).map((e) => ({ coll: "gastos", item: { ...JSON.parse(JSON.stringify(e)), [field]: "", updatedAt: t } })),
+    { coll: "gastos_listas", item: listsItem(kind, listWith(listsOf(data)[kind], value, false)) },
+  ];
+  try {
+    setData(reconcile(await invoke<Snapshot>("put_many", { items })));
+  } catch (e) {
+    toast(`No se pudo guardar: ${e}`, "error");
+  }
 }
 
 /** Vuelve a lo previsto (borra lo marcado en ese mes). */

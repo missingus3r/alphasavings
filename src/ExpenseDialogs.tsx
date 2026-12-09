@@ -6,20 +6,88 @@ import * as x from "./expenses";
 import { money, other } from "./Home";
 import type { Currency, ExpenseFreq } from "./model";
 import {
-  clearPayment, data, deleteExpense, endExpense, expMonth, saveExpense, setPayment, sortedAccounts, today, toast, usd,
+  addListItem, clearPayment, data, deleteExpense, endExpense, expenseLists, expMonth, removeListItem, saveExpense, setPayment, today, toast, usd,
 } from "./store";
 import { close, open } from "./ui";
 
-/** Tarjetas y cuentas ya usadas, más los bancos de las cuentas, para sugerir. */
-function paidWithOptions(): string[] {
-  const used = (data.expenses ?? []).filter((e) => !e.deleted).map((e) => e.paidWith.trim());
-  const banks = sortedAccounts().filter((a) => a.kind === "SAVINGS").map((a) => `Caja de ahorro ${a.bank}`);
-  return [...new Set([...used, ...banks, "PayPal"].filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+/**
+ * Elegir de una lista que se puede editar (tipos o tarjetas): se toca para elegir, «+ Agregar» suma uno y
+ * «Quitar…» muestra una ✕ en cada uno. Si algún gasto usa el que se quita, pregunta antes: esos gastos
+ * quedan «Sin tipo» o «Sin definir». Sin `onChange` es solo para administrar la lista.
+ */
+function ListPicker(props: { kind: x.ListKind; value?: string; onChange?: (v: string) => void; none: string; placeholder: string }) {
+  const [adding, setAdding] = createSignal(false);
+  const [text, setText] = createSignal("");
+  const [editing, setEditing] = createSignal(!props.onChange);
+  const [asking, setAsking] = createSignal<string | null>(null);
+  const items = () => expenseLists()[props.kind];
+  const pick = (v: string) => !editing() && props.onChange?.(v);
+  const add = async () => {
+    const v = text().trim();
+    if (!v) return;
+    const same = items().find((i) => i.toLowerCase() === v.toLowerCase());
+    if (!same) await addListItem(props.kind, v);
+    props.onChange?.(same ?? v);
+    setText("");
+    setAdding(false);
+  };
+  const users = (v: string) => x.usersOf(data, props.kind, v).length;
+  const remove = async (v: string) => {
+    if (users(v) && asking() !== v) return setAsking(v);
+    setAsking(null);
+    await removeListItem(props.kind, v);
+    if (props.value?.toLowerCase() === v.toLowerCase()) props.onChange?.("");
+  };
+  return (
+    <div class="list-pick">
+      <div class="chips">
+        <Show when={props.onChange && !editing()}>
+          <button type="button" class="chip" classList={{ on: !props.value?.trim() }} onClick={() => pick("")}>{props.none}</button>
+        </Show>
+        <For each={items()}>
+          {(v) => (
+            <span class="chip-item" classList={{ editing: editing() }}>
+              <button type="button" class="chip" classList={{ on: !editing() && props.value?.trim().toLowerCase() === v.toLowerCase() }} disabled={editing()} onClick={() => pick(v)}>{v}</button>
+              <Show when={editing()}>
+                <button type="button" class="chip-x" title={`Quitar «${v}»`} aria-label={`Quitar «${v}»`} onClick={() => remove(v)}>✕</button>
+              </Show>
+            </span>
+          )}
+        </For>
+        <Show when={adding()} fallback={<button type="button" class="chip chip-add" onClick={() => setAdding(true)}>+ Agregar</button>}>
+          <span class="chip-new">
+            <input type="text" value={text()} placeholder={props.placeholder} ref={(el) => setTimeout(() => el.focus())}
+              onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } if (e.key === "Escape") { e.stopPropagation(); setAdding(false); } }} />
+            <button type="button" class="btn tiny primary" onClick={add}>Agregar</button>
+            <button type="button" class="btn tiny" onClick={() => setAdding(false)}>Cancelar</button>
+          </span>
+        </Show>
+        <Show when={props.onChange}>
+          <button type="button" class="link list-edit" onClick={() => { setEditing(!editing()); setAsking(null); }}>{editing() ? "Listo" : "Quitar…"}</button>
+        </Show>
+      </div>
+      <Show when={asking()}>
+        {(v) => (
+          <div class="list-ask">
+            <span>«{v()}» lo {users(v()) === 1 ? "usa 1 gasto" : `usan ${users(v())} gastos`}: si lo quitás, {users(v()) === 1 ? "queda" : "quedan"} «{props.none}».</span>
+            <button type="button" class="btn tiny danger" onClick={() => remove(v())}>Quitar igual</button>
+            <button type="button" class="btn tiny" onClick={() => setAsking(null)}>Cancelar</button>
+          </div>
+        )}
+      </Show>
+    </div>
+  );
 }
 
-function categoryOptions(): string[] {
-  const used = (data.expenses ?? []).filter((e) => !e.deleted).map((e) => e.category.trim()).filter(Boolean);
-  return [...new Set([...x.CATEGORIES, ...used])];
+/** Para administrar las dos listas desde la pestaña. */
+export function ExpenseListsDialog() {
+  return (
+    <Modal title="Tipos y tarjetas" wide>
+      <div class="field"><span>Tipos de gasto</span><ListPicker kind="categories" none="Sin tipo" placeholder="Nuevo tipo" /></div>
+      <div class="field"><span>Tarjetas y cuentas con las que pagás</span><ListPicker kind="paidWith" none="Sin definir" placeholder="Tarjeta OCA, PayPal…" /></div>
+      <small class="hint">Tocá la ✕ para quitar uno. Si algún gasto lo usa, te pregunta antes y ese gasto queda sin tipo o sin tarjeta.</small>
+    </Modal>
+  );
 }
 
 /** Mes y año en español ("AAAA-MM"; vacío si `optional` y se elige «Sin fin»). El control nativo sale en inglés. */
@@ -54,7 +122,7 @@ export function ExpenseDialog(props: { id: string | null }) {
   const old = props.id ? data.expenses?.find((e) => e.id === props.id && !e.deleted) : undefined;
   const thisMonth = x.monthOf(today());
   const [name, setName] = createSignal(old?.name ?? "");
-  const [category, setCategory] = createSignal(old?.category ?? "Servicios");
+  const [category, setCategory] = createSignal(old?.category ?? (expenseLists().categories.includes("Servicios") ? "Servicios" : ""));
   const [amountTxt, setAmountTxt] = createSignal(old ? c.number(old.amount) : "");
   const [cur, setCur] = createSignal<Currency>(old?.currency ?? "UYU");
   const [approx, setApprox] = createSignal(old?.approx ?? false);
@@ -121,14 +189,7 @@ export function ExpenseDialog(props: { id: string | null }) {
         {field("Qué es", <input type="text" value={name()} onInput={(e) => setName(e.currentTarget.value)} placeholder="UTE, Spotify, nafta…" />)}
         {field("Día del mes", <input type="text" value={day()} onInput={(e) => setDay(e.currentTarget.value)} placeholder="10, o 18-20" />, "Opcional. Con un rango cuenta el último día")}
       </div>
-      {field("Tipo", (
-        <div class="type-pick">
-          <div class="chips">
-            <For each={categoryOptions()}>{(k) => <button type="button" class="chip" classList={{ on: category() === k }} onClick={() => setCategory(k)}>{k}</button>}</For>
-          </div>
-          <input type="text" value={category()} onInput={(e) => setCategory(e.currentTarget.value)} placeholder="O escribí otro tipo" />
-        </div>
-      ))}
+      <div class="field"><span>Tipo</span><ListPicker kind="categories" value={category()} onChange={setCategory} none="Sin tipo" placeholder="Nuevo tipo" /></div>
       <div class="row3">
         {field("Monto", <input type="text" inputmode="decimal" value={amountTxt()} onInput={(e) => setAmountTxt(e.currentTarget.value)} placeholder="1.500" />, () => {
           const v = amount();
@@ -145,13 +206,8 @@ export function ExpenseDialog(props: { id: string | null }) {
       </Show>
       <div class="row2">
         {field("Cómo se paga", <Seg value={auto()} onChange={setAuto} options={[["auto", "Automático"], ["manual", "Manual"]]} />, () => (auto() === "auto" ? "Débito o cobro automático: se da por pagado al llegar el día" : "Lo pagás vos: lo marcás como pagado cada mes"))}
-        {field("Con qué tarjeta o cuenta", (
-          <>
-            <input type="text" list="paid-with" value={paidWith()} onInput={(e) => setPaidWith(e.currentTarget.value)} placeholder="Tarjeta OCA, PayPal, caja de ahorro…" />
-            <datalist id="paid-with"><For each={paidWithOptions()}>{(o) => <option value={o} />}</For></datalist>
-          </>
-        ))}
       </div>
+      <div class="field"><span>Con qué tarjeta o cuenta</span><ListPicker kind="paidWith" value={paidWith()} onChange={setPaidWith} none="Sin definir" placeholder="Tarjeta OCA, PayPal…" /></div>
       {field("Cada cuánto", <Seg value={freq()} onChange={setFreq} options={[["MONTHLY", "Mensual"], ["EVENTUAL", "Eventual (algunos meses)"], ["ONCE", "Una sola vez"]]} />)}
       <Show when={freq() === "MONTHLY"}>
         <label class="check">

@@ -130,3 +130,24 @@ describe("totales", () => {
     expect(slots.get("Servicios")).toBe(1);
   });
 });
+
+describe("listas de tipos y tarjetas", () => {
+  it("sin guardar: los tipos de fábrica más lo usado; nunca falta algo en uso", () => {
+    const s = snap([exp({ category: "Mascotas", paidWith: "Tarjeta OCA" }), exp({ id: "b", paidWith: " tarjeta oca " })]);
+    const l = x.listsOf(s);
+    expect(l.categories[0]).toBe("Servicios");
+    expect(l.categories).toContain("Mascotas");
+    expect(l.paidWith).toEqual(["Tarjeta OCA"]);
+  });
+  it("con lista guardada manda la lista (y suma lo usado)", () => {
+    const s = { ...snap([exp({ category: "IA" })]), expenseLists: [{ id: "listas", categories: ["Hogar"], paidWith: ["PayPal"], updatedAt: 1, deleted: false }] };
+    expect(x.listsOf(s)).toEqual({ categories: ["Hogar", "IA"], paidWith: ["PayPal"] });
+  });
+  it("quién usa cada uno y agregar o quitar sin repetir", () => {
+    const s = snap([exp({ paidWith: "PayPal" }), exp({ id: "b", paidWith: "paypal", deleted: true })]);
+    expect(x.usersOf(s, "paidWith", "PAYPAL").length).toBe(1);
+    expect(x.listWith(["A", "B"], " a ", true)).toEqual(["A", "B"]);
+    expect(x.listWith(["A", "B"], "C", true)).toEqual(["A", "B", "C"]);
+    expect(x.listWith(["A", "B"], "a", false)).toEqual(["B"]);
+  });
+});

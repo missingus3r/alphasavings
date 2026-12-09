@@ -1,7 +1,7 @@
 // Gastos recurrentes: en qué meses toca cada uno, cuánto (con el precio que regía ese mes), si ya se pagó,
 // totales por moneda y métricas. Todo puro (sin la tienda), para poder probarlo.
 import { convert } from "./calc";
-import type { Currency, Expense, ExpenseFreq, Payment, PricePoint, Snapshot } from "./model";
+import type { Currency, Expense, ExpenseFreq, ExpenseLists, Payment, PricePoint, Snapshot } from "./model";
 
 export const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 export const MONTHS_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -13,6 +13,40 @@ export const CATEGORIES = [
 ];
 
 export const FREQ_LABEL: Record<ExpenseFreq, string> = { MONTHLY: "Mensual", EVENTUAL: "Eventual", ONCE: "Una sola vez" };
+
+// ---- Listas de tipos y de tarjetas o cuentas.
+
+export type ListKind = "categories" | "paidWith";
+const FIELD: Record<ListKind, "category" | "paidWith"> = { categories: "category", paidWith: "paidWith" };
+const uniq = (xs: string[]) => {
+  const seen = new Set<string>();
+  return xs.map((s) => s.trim()).filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
+};
+
+export const listsDoc = (snap: Snapshot): ExpenseLists | null => (snap.expenseLists ?? []).find((l) => l.id === "listas" && !l.deleted) ?? null;
+
+/**
+ * Lo que se ofrece al cargar un gasto: la lista guardada (sin guardar todavía: los tipos de fábrica)
+ * más lo que ya usa algún gasto, así nunca falta una opción que está en uso.
+ */
+export function listsOf(snap: Snapshot): Record<ListKind, string[]> {
+  const doc = listsDoc(snap);
+  const live = (snap.expenses ?? []).filter((e) => !e.deleted);
+  return {
+    categories: uniq([...(doc ? doc.categories : CATEGORIES), ...live.map((e) => e.category ?? "")]),
+    paidWith: uniq([...(doc?.paidWith ?? []), ...live.map((e) => e.paidWith ?? "")]),
+  };
+}
+
+/** Los gastos (no borrados) que usan ese tipo o esa tarjeta. */
+export const usersOf = (snap: Snapshot, kind: ListKind, value: string) =>
+  (snap.expenses ?? []).filter((e) => !e.deleted && (e[FIELD[kind]] ?? "").trim().toLowerCase() === value.trim().toLowerCase());
+
+/** La lista con un elemento más (si no estaba) o uno menos. */
+export function listWith(list: string[], value: string, add: boolean): string[] {
+  const v = value.trim();
+  return add ? uniq([...list, v]) : list.filter((x) => x.toLowerCase() !== v.toLowerCase());
+}
 
 // ---- Meses "AAAA-MM".
 

@@ -8,7 +8,7 @@ import {
   saveAccount, saveGoal, saveSettings, snooze, snoozed, sortedAccounts, sortedGoals, today, toast, usd,
 } from "./store";
 import { close, dialog, type Dialog, open } from "./ui";
-import { ExpenseDialog, ExpenseMonthDialog } from "./ExpenseDialogs";
+import { ExpenseDialog, ExpenseListsDialog, ExpenseMonthDialog } from "./ExpenseDialogs";
 
 export function Modal(props: { title: string; wide?: boolean; children: JSX.Element; foot?: JSX.Element }) {
   const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -683,6 +683,7 @@ export function Dialogs() {
           <Match when={d.type === "reorder" && d}>{(x) => (x().what === "accounts" ? <BankReorderDialog /> : <ReorderDialog what="goals" />)}</Match>
           <Match when={d.type === "expense" && d}>{(x) => <ExpenseDialog id={x().id} />}</Match>
           <Match when={d.type === "expenseMonth" && d}>{(x) => <ExpenseMonthDialog id={x().id} month={x().month} />}</Match>
+          <Match when={d.type === "expenseLists"}><ExpenseListsDialog /></Match>
           <Match when={d.type === "confirm" && d}>{(x) => <Confirm text={x().text} ok={x().ok} run={x().run} />}</Match>
         </Switch>
       )}
