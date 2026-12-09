@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { todayIso } from "./calc";
-import { byOrder, byPriority } from "./calc";
+import { balance, byOrder, byPriority, closeTargets, dateLabel, extendPlan, isClosed } from "./calc";
 import type { Account, AccountKind, Currency, Goal, Movement, MovementKind, Settings, Snapshot, SyncStatus } from "./model";
 import { configOf } from "./model";
 
@@ -28,6 +28,30 @@ export const [goalsFolded, toggleGoalsFolded] = prefSignal("goalsFolded");
 export const [emergencyFolded, toggleEmergencyFolded] = prefSignal("emergencyFolded");
 /** Pantalla de inicio: la moderna (libreta con la franja) o la clásica de la 0.2.0, igual al celular. */
 export const [classicHome, toggleClassicHome] = prefSignal("classicHome");
+/** «Cerradas» arranca plegada: se guarda si está abierta. */
+export const [closedOpen, toggleClosedOpen] = prefSignal("closedOpen");
+
+/** Bancos con la tarjeta abierta (por `bankKey`). Cerrados por defecto. */
+const BANKS_KEY = "alphasavings.banksOpen";
+const [banksOpen, setBanksOpen] = createSignal<string[]>((() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(BANKS_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+})());
+export const bankOpen = (key: string) => banksOpen().includes(key);
+export function toggleBank(key: string) {
+  const next = bankOpen(key) ? banksOpen().filter((k) => k !== key) : [...banksOpen(), key];
+  localStorage.setItem(BANKS_KEY, JSON.stringify(next));
+  setBanksOpen(next);
+}
+
+/** Plazos vencidos que se dejaron para «Después»: solo hasta cerrar la app. */
+const [snoozedList, setSnoozed] = createSignal<string[]>([]);
+export const snoozed = (id: string) => snoozedList().includes(id);
+export const snooze = (id: string) => setSnoozed([...snoozedList(), id]);
 
 export const [toasts, setToasts] = createSignal<{ id: number; text: string; kind: string }[]>([]);
 
@@ -115,6 +139,44 @@ export async function addMovement(accountId: string, kind: MovementKind, amount:
   await put("movimientos", m);
 }
 
+/** El interés de un plazo vencido pasa a ser capital: una corrección (no es plata nueva, ya contaba en el total). */
+async function capitalizeInterest(a: Account): Promise<void> {
+  const { interest } = extendPlan(a, data.movements, today());
+  if (interest > 0.005) await addMovement(a.id, "SET", Math.round(interest * 100) / 100, `Interés del plazo fijo (venció el ${dateLabel(a.endDate)})`);
+}
+
+/** Extiende un plazo vencido: suma el interés al capital y arranca de nuevo desde que venció. */
+export async function extendTerm(id: string, rate: number, end: string) {
+  const a = data.accounts.find((x) => x.id === id && !x.deleted);
+  if (!a || a.kind !== "TERM" || !a.endDate) return;
+  const start = a.endDate;
+  await capitalizeInterest(a);
+  await put("cuentas", { ...JSON.parse(JSON.stringify(a)), startDate: start, endDate: end, rate, updatedAt: stamp() });
+}
+
+/** Cierra un plazo vencido: suma el interés, pasa todo a `targetId` (o a una caja nueva del mismo banco) y lo marca cerrado. */
+export async function closeTerm(id: string, targetId: string | "new") {
+  const a = data.accounts.find((x) => x.id === id && !x.deleted);
+  if (!a || a.kind !== "TERM") return;
+  let to = targetId;
+  if (to === "new") {
+    to = await saveAccount(null, { bank: a.bank.trim(), number: "", currency: a.currency, kind: "SAVINGS", rate: 0, startDate: null, endDate: null });
+  } else if (!closeTargets(data, a).options.some((x) => x.id === to)) {
+    toast("Esa cuenta ya no está disponible.", "error");
+    return;
+  }
+  await capitalizeInterest(a);
+  const amount = Math.round(balance(a.id, data.movements) * 100) / 100;
+  if (amount > 0.005) {
+    const t = stamp();
+    const transferId = uuid();
+    await put("movimientos", { id: uuid(), accountId: a.id, amount: -amount, kind: "OUT", at: t, note: "Cierre del plazo fijo", updatedAt: t, deleted: false, transferId });
+    await put("movimientos", { id: uuid(), accountId: to, amount, kind: "IN", at: t, note: `Desde el plazo fijo ${a.bank.trim()}`, updatedAt: t, deleted: false, transferId });
+  }
+  const fresh = data.accounts.find((x) => x.id === id) ?? a;
+  await put("cuentas", { ...JSON.parse(JSON.stringify(fresh)), closedAt: stamp(), updatedAt: stamp() });
+}
+
 /** Corrige un movimiento ya cargado (monto o nota) sin agregar otro. */
 export async function editMovement(id: string, amount: number, note: string) {
   const m = data.movements.find((x) => x.id === id);
@@ -144,7 +206,10 @@ export async function saveSettings(emergencyPct: number, floorPct: number) {
   await put("ajustes", { ...JSON.parse(JSON.stringify(config())), id: "app", emergencyPct, floorPct, updatedAt: stamp() });
 }
 
-export const sortedAccounts = () => byOrder(data.accounts);
+/** Cuentas abiertas, en el orden de la lista. Las cerradas van aparte. */
+export const sortedAccounts = () => byOrder(data.accounts).filter((a) => !isClosed(a));
+/** Cerradas, la más reciente primero. */
+export const closedAccounts = () => byOrder(data.accounts).filter(isClosed).sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0));
 export const sortedGoals = () => byPriority(data.goals);
 
 export async function deleteMovement(id: string) {
