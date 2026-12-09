@@ -26,6 +26,8 @@ export const [hidden, toggleHidden] = prefSignal("hideAmounts");
 export const [compact, toggleCompact] = prefSignal("compactAccounts");
 export const [goalsFolded, toggleGoalsFolded] = prefSignal("goalsFolded");
 export const [emergencyFolded, toggleEmergencyFolded] = prefSignal("emergencyFolded");
+/** Pantalla de inicio: la moderna (libreta con la franja) o la clásica de la 0.2.0, igual al celular. */
+export const [classicHome, toggleClassicHome] = prefSignal("classicHome");
 
 export const [toasts, setToasts] = createSignal<{ id: number; text: string; kind: string }[]>([]);
 

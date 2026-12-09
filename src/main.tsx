@@ -2,8 +2,9 @@ import { For, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { Dialogs } from "./Dialogs";
 import { Home } from "./Home";
+import { HomeClassic } from "./HomeClassic";
 import { Settings } from "./Settings";
-import { data, page, ready, setData, start, toasts } from "./store";
+import { classicHome, data, page, ready, setData, start, toasts } from "./store";
 import { applyTheme, savedTheme } from "./themes";
 import { TitleBar } from "./TitleBar";
 import { setDialog } from "./ui";
@@ -18,7 +19,7 @@ function App() {
       <main class="main">
         <Show when={ready()} fallback={<div class="boot">Abriendo…</div>}>
           <Show when={page() === "home"} fallback={<Settings />}>
-            <Home />
+            <Show when={classicHome()} fallback={<Home />}><HomeClassic /></Show>
           </Show>
         </Show>
       </main>

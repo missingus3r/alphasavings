@@ -2,7 +2,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal, For, onMount, Show } from "solid-js";
 import * as c from "./calc";
-import { rate, status, syncNow, toast, usd } from "./store";
+import { classicHome, rate, status, syncNow, toast, toggleClassicHome, usd } from "./store";
 import { applyTheme, PALETTES, savedTheme, varsOf } from "./themes";
 import { syncLabel } from "./TitleBar";
 
@@ -112,6 +112,19 @@ export function Settings() {
   };
   return (
     <div class="settings">
+      <section class="card settings-block">
+        <h3>Pantalla de inicio</h3>
+        <div class="seg" role="radiogroup" aria-label="Pantalla de inicio">
+          <button type="button" role="radio" aria-checked={!classicHome()} classList={{ on: !classicHome() }} onClick={() => classicHome() && toggleClassicHome()}>Moderna</button>
+          <button type="button" role="radio" aria-checked={classicHome()} classList={{ on: classicHome() }} onClick={() => !classicHome() && toggleClassicHome()}>Clásica</button>
+        </div>
+        <small class="muted">
+          {classicHome()
+            ? "Clásica: tarjetas, igual que en el celular."
+            : "Moderna: una franja muestra cómo se reparte lo ahorrado (fondo, metas y lo libre), y las metas y cuentas van en filas."}{" "}
+          Se cambia solo en esta PC.
+        </small>
+      </section>
       <section class="card settings-block">
         <h3>Tema</h3>
         <div class="themes">

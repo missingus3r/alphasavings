@@ -1,10 +1,13 @@
+// Pantalla Ahorros del escritorio. Identidad propia (no copia al celular): una libreta contable.
+// Lo memorable es la franja: todo lo ahorrado en una banda que muestra qué parte es fondo de
+// emergencia, qué parte le toca a cada meta y qué queda libre. El resto son filas alineadas.
 import { createMemo, For, type JSX, Show } from "solid-js";
 import * as c from "./calc";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL, SYMBOL } from "./model";
 import {
-  compact, config, data, emergencyFolded, goalsFolded, hidden, rate, sortedAccounts, sortedGoals, today, toast,
-  toggleCompact, toggleEmergencyFolded, toggleGoalsFolded, usd,
+  compact, config, data, goalsFolded, hidden, rate, sortedAccounts, sortedGoals, today, toast,
+  toggleCompact, toggleGoalsFolded, usd,
 } from "./store";
 import { onColor } from "./themes";
 import { open } from "./ui";
@@ -14,6 +17,8 @@ export const other = (cur: Currency): Currency => (cur === "UYU" ? "USD" : "UYU"
 /** Montos con el ojito: tapados si se eligió ocultarlos. */
 export const money = (v: number, cur: Currency) => (hidden() ? `${SYMBOL[cur]} ••••` : c.money(v, cur));
 export const signed = (v: number, cur: Currency) => (hidden() ? `${v >= 0 ? "+" : "−"}${SYMBOL[cur]} ••••` : c.signedMoney(v, cur));
+/** El monto en la otra moneda, para mostrarlo chico debajo. */
+const inOther = (v: number, cur: Currency) => money(c.convert(v, cur, other(cur), usd()), other(cur));
 
 /** Monto en su moneda y, chico, en la otra. */
 export function Both(props: { v: number; cur: Currency; signed?: boolean }) {
@@ -41,14 +46,13 @@ export function CurrencyTag(props: { cur: Currency }) {
   return <span class="cur-tag" style={{ background: CUR_COLOR[props.cur], color: onColor(CUR_COLOR[props.cur]) }}>{props.cur}</span>;
 }
 
-// ---- Íconos (los mismos dibujos de Material que usa el celular).
+// ---- Íconos (dibujos de Material).
 const PATHS = {
   up: "M7.41,15.41L12,10.83l4.59,4.58L18,14l-6,-6 -6,6z",
   down: "M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6 1.41,-1.41z",
   sort: "M16,17.01V10h-2v7.01h-3L15,21l4,-3.99h-3zM9,3L5,6.99h3V14h2V6.99h3L9,3z",
   grid: "M3,3v8h8V3H3zM9,9H5V5h4V9zM3,13v8h8v-8H3zM9,19H5v-4h4V19zM13,3v8h8V3H13zM19,9h-4V5h4V9zM13,13v8h8v-8H13zM19,19h-4v-4h4V19z",
   list: "M3,13h2v-2H3v2zM3,17h2v-2H3v2zM3,9h2V7H3v2zM7,13h14v-2H7v2zM7,17h14v-2H7v2zM7,7v2h14V7H7z",
-  add: "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
 };
 export function Icon(props: { d: string; size?: number }) {
   return (
@@ -65,141 +69,170 @@ function IconBtn(props: { d: string; title: string; onClick: () => void }) {
   );
 }
 
-function SectionHead(props: { title: string; add: string; onAdd: () => void; onSort?: () => void; fold?: [boolean, () => void]; extra?: JSX.Element }) {
+function SectionHead(props: { title: string; note?: string; add: string; onAdd: () => void; onSort?: () => void; tools?: JSX.Element }) {
   return (
-    <div class="section-head">
+    <div class="ledger-head">
       <h2>{props.title}</h2>
-      <span class="head-actions">
-        <Show when={props.fold}>{(f) => <IconBtn d={f()[0] ? PATHS.down : PATHS.up} title={f()[0] ? "Desplegar" : "Plegar"} onClick={f()[1]} />}</Show>
-        {props.extra}
-        <Show when={props.onSort}><IconBtn d={PATHS.sort} title="Ordenar" onClick={props.onSort!} /></Show>
-        <button type="button" class="btn primary" onClick={props.onAdd}>+ {props.add}</button>
-      </span>
+      <Show when={props.note}><span class="ledger-note">{props.note}</span></Show>
+      <span class="grow" />
+      {props.tools}
+      <Show when={props.onSort}><IconBtn d={PATHS.sort} title="Ordenar" onClick={props.onSort!} /></Show>
+      <button type="button" class="btn add" onClick={props.onAdd}>{props.add}</button>
     </div>
   );
 }
 
-function TotalCard() {
+// ---- La franja: cómo se reparte lo ahorrado.
+
+interface Segment {
+  key: string;
+  label: string;
+  /** En pesos. */
+  value: number;
+  kind: "fund" | "goal" | "free" | "account";
+  /** 0 = el más fuerte. */
+  step: number;
+  onClick?: () => void;
+}
+
+/**
+ * Con fondo de emergencia o metas con %, la franja es el reparto (fondo, cada meta por prioridad,
+ * lo que queda libre). Si no hay nada de eso, muestra en qué cuentas está la plata.
+ */
+function segments(): { split: boolean; list: Segment[] } {
+  const cfg = config();
+  const totalUyu = c.total(data, "UYU", usd(), today());
+  const pooled = sortedGoals().filter((g) => g.percent != null);
+  if (cfg.emergencyPct > 0 || pooled.length) {
+    const fund = c.emergency(data, "UYU", usd(), today(), cfg.emergencyPct, cfg.floorPct);
+    const alloc = c.allocate(data, usd(), cfg.emergencyPct, cfg.floorPct).goals;
+    const list: Segment[] = [];
+    if (cfg.emergencyPct > 0) list.push({ key: "fund", label: `Fondo de emergencia (${c.number(cfg.emergencyPct)} %)`, value: fund, kind: "fund", step: 0, onClick: () => open({ type: "emergency" }) });
+    pooled.forEach((g, i) => {
+      const prio = sortedGoals().findIndex((x) => x.id === g.id) + 1;
+      list.push({ key: g.id, label: `${prio}. ${g.name}`, value: Math.max(0, alloc[g.id] ?? 0), kind: "goal", step: i, onClick: () => open({ type: "goal", id: g.id }) });
+    });
+    const used = list.reduce((s, x) => s + x.value, 0);
+    list.push({ key: "free", label: "Sin asignar", value: Math.max(0, totalUyu - used), kind: "free", step: 0 });
+    return { split: true, list };
+  }
+  return {
+    split: false,
+    list: sortedAccounts().map((a, i) => ({ key: a.id, label: a.bank, value: Math.max(0, c.convert(c.value(a, data.movements, today()), a.currency, "UYU", usd())), kind: "account" as const, step: i, onClick: () => open({ type: "detail", id: a.id }) })),
+  };
+}
+
+/** Cada meta o cuenta con un tono del acento, del más fuerte al más suave. */
+const tone = (s: Segment) => (s.kind === "goal" || s.kind === "account" ? `color-mix(in srgb, var(--accent) ${Math.max(26, 100 - s.step * 34)}%, var(--surface2))` : undefined);
+
+function Band() {
+  const seg = createMemo(segments);
+  const sum = () => seg().list.reduce((s, x) => s + x.value, 0);
+  const missing = () => c.emergencyMissing(data, "UYU", usd(), today(), config().emergencyPct, config().floorPct);
+  return (
+    <Show when={sum() > 0.5}>
+      <div class="band" role="img" aria-label={seg().split ? "Cómo se reparte lo ahorrado" : "En qué cuentas está lo ahorrado"}>
+        <For each={seg().list.filter((s) => s.value > 0.005)}>
+          {(s) => <i class={`seg-${s.kind}`} style={{ "flex-grow": s.value, background: tone(s) }} title={`${s.label}: ${money(s.value, "UYU")}`} />}
+        </For>
+      </div>
+      <ul class="legend">
+        <For each={seg().list}>
+          {(s) => (
+            <li>
+              <button type="button" class="legend-item" disabled={!s.onClick} onClick={() => s.onClick?.()}>
+                <i class={`swatch seg-${s.kind}`} style={{ background: tone(s) }} />
+                <span class="legend-label">{s.label}</span>
+                <b class="num">{money(s.value, "UYU")}</b>
+                <span class="legend-pct num">{sum() > 0 ? `${Math.round((s.value / sum()) * 100)} %` : ""}</span>
+              </button>
+            </li>
+          )}
+        </For>
+        <Show when={!seg().split}>
+          <li><button type="button" class="legend-item legend-add" onClick={() => open({ type: "emergency" })}>Apartar un fondo de emergencia</button></li>
+        </Show>
+      </ul>
+      <Show when={seg().split && missing() > 0.5}>
+        <p class="band-warn">Al fondo le faltan {money(missing(), "UYU")}. Se completa con lo que sobre de los próximos ingresos, después de la cuota del mes de cada meta.</p>
+      </Show>
+    </Show>
+  );
+}
+
+function Hero() {
   const live = () => data.accounts.filter((a) => !a.deleted);
   const uyu = () => c.total(data, "UYU", usd(), today());
-  const usdTotal = () => c.total(data, "USD", usd(), today());
   const inCur = (cur: Currency) => live().filter((a) => a.currency === cur).reduce((s, a) => s + c.value(a, data.movements, today()), 0);
   const earned = () => live().reduce((s, a) => s + c.convert(c.yieldOf(a, data.movements, today()).earned, a.currency, "UYU", usd()), 0);
-  const rateWhen = () => (rate() ? new Date(rate()!.at).toLocaleString("es-UY", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "aproximado");
+  const when = () => (rate() ? new Date(rate()!.at).toLocaleString("es-UY", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : null);
   return (
-    <section class="total">
-      <div class="total-main">
-        <small class="total-label">TOTAL AHORRADO</small>
-        <b class="num big">{money(uyu(), "UYU")}</b>
-        <span class="num total-usd">≈ {money(usdTotal(), "USD")}</span>
-        <small class="total-rate">Dólar {c.money(usd(), "UYU")} · {rateWhen()}</small>
+    <section class="hero">
+      <div class="hero-total">
+        <span class="hero-label">Tenés ahorrado</span>
+        <b class="hero-figure num">{money(uyu(), "UYU")}</b>
+        <span class="hero-usd num">{money(c.total(data, "USD", usd(), today()), "USD")} al dólar de hoy</span>
       </div>
-      <div class="total-side">
-        <div class="stat"><small>En pesos</small><b class="num">{money(inCur("UYU"), "UYU")}</b></div>
-        <div class="stat"><small>En dólares</small><b class="num">{money(inCur("USD"), "USD")}</b></div>
-        <Show when={earned() > 0.004}>
-          <div class="stat"><small>Intereses ganados</small><b class="num">{money(earned(), "UYU")}</b></div>
-        </Show>
-      </div>
+      <dl class="hero-facts">
+        <dt>En pesos</dt><dd class="num">{money(inCur("UYU"), "UYU")}</dd>
+        <dt>En dólares</dt><dd class="num">{money(inCur("USD"), "USD")}</dd>
+        <Show when={earned() > 0.004}><dt>Intereses ganados</dt><dd class="num up">{money(earned(), "UYU")}</dd></Show>
+        <dt>Dólar</dt>
+        <dd class="num" title={when() ? `open.er-api.com, ${when()}` : "Sin cotización todavía: se usa 40"}>{c.money(usd(), "UYU")}<Show when={!rate()}> aprox.</Show></dd>
+      </dl>
+      <div class="hero-band"><Band /></div>
     </section>
   );
 }
 
-/** Fondo de emergencia: el % apartado de los ahorros y cuánto es. Se toca para cambiarlo. */
-function EmergencyCard() {
-  const pct = () => config().emergencyPct;
-  const floor = () => config().floorPct;
-  const fund = (cur: Currency) => c.emergency(data, cur, usd(), today(), pct(), floor());
-  const missing = () => c.emergencyMissing(data, "UYU", usd(), today(), pct(), floor());
-  return (
-    <section class="card emergency" onClick={() => open({ type: "emergency" })} title="Tocá para cambiar el porcentaje">
-      <header>
-        <b>Fondo de emergencia</b>
-        <span class="head-actions">
-          <Show when={emergencyFolded() && pct() > 0}><span class="muted num">{money(fund("UYU"), "UYU")} · </span></Show>
-          <b class="accent-text">{c.number(pct())} %</b>
-          <IconBtn d={emergencyFolded() ? PATHS.down : PATHS.up} title={emergencyFolded() ? "Desplegar" : "Plegar"} onClick={toggleEmergencyFolded} />
-        </span>
-      </header>
-      <Show when={!emergencyFolded()}>
-        <Show when={pct() > 0} fallback={<p class="muted">Tocá para apartar un porcentaje de tus ahorros como fondo de emergencia.</p>}>
-          <p class="num emergency-amount">{money(fund("UYU"), "UYU")} · {money(fund("USD"), "USD")}</p>
-          <small class="muted">Para metas quedan <b class="num">{money(c.available(data, "UYU", usd(), today(), pct(), floor()), "UYU")}</b></small>
-          <Show when={missing() > 0.5}>
-            <small class="down strong">Faltan {money(missing(), "UYU")} para completarlo: se repone con lo que sobre después de la cuota de las metas.</small>
-          </Show>
-        </Show>
-      </Show>
-    </section>
-  );
-}
+// ---- Metas: una fila por meta, en orden de prioridad.
 
-function GoalCard(props: { g: Goal; priority: number }) {
+function GoalRow(props: { g: Goal; priority: number; folded: boolean }) {
   const st = () => c.goal(props.g, data, usd(), today(), config().emergencyPct, config().floorPct);
-  const scope = () => {
-    if (props.g.percent != null) return "";
+  const cur = () => props.g.currency;
+  const source = () => {
+    if (props.g.percent != null) return `Recibe el ${c.number(props.g.percent)} % de lo ahorrado`;
     const id = props.g.accountId;
-    if (!id) return " · todas las cuentas";
+    if (!id) return "Cuenta todas las cuentas";
     const a = data.accounts.find((x) => x.id === id);
-    return a ? ` · solo ${a.bank}` : " · cuenta borrada";
+    return a ? `Solo cuenta ${a.bank}` : "Su cuenta se borró";
   };
   return (
-    <article class="card goal" classList={{ reached: st().reached, overdue: st().overdue }} onClick={() => open({ type: "goal", id: props.g.id })} title="Tocá para editar">
-      <header>
-        <span class="prio">#{props.priority}</span>
-        <b class="grow ellipsis">{props.g.name || "Meta"}</b>
-        <b class="accent-text">{Math.round(st().progress * 100)} %</b>
-      </header>
-      <div class="goal-target">
-        <Both v={props.g.target} cur={props.g.currency} />
-        <Show when={props.g.percent != null}><small class="accent-text">Recibe el {c.number(props.g.percent!)} % de los ahorros</small></Show>
-        <small classList={{ down: st().overdue }}>Para el {c.dateLabel(props.g.deadline)} · {c.timeLeft(st().daysLeft)}{scope()}</small>
-      </div>
-      <div class="bar"><i style={{ width: `${st().progress * 100}%` }} /></div>
-      <Show when={!st().reached} fallback={<b class="up">¡Meta cumplida! Tenés {money(st().saved, props.g.currency)}</b>}>
-        <div class="goal-rows">
-          <span>Tenés</span>
-          <Both v={st().saved} cur={props.g.currency} />
-          <span>Te falta</span>
-          <Both v={st().remaining} cur={props.g.currency} />
-          <span class="strong">{st().daysLeft < c.DAYS_PER_MONTH ? "Este mes" : "Por mes"}</span>
-          <Both v={st().perMonth} cur={props.g.currency} />
-          <Show when={st().daysLeft >= 14}>
-            <span>Por semana</span>
-            <Both v={st().perWeek} cur={props.g.currency} />
+    <button type="button" class="goal-row" classList={{ reached: st().reached, overdue: st().overdue, folded: props.folded }} onClick={() => open({ type: "goal", id: props.g.id })} title="Editar la meta">
+      <span class="goal-prio num">{props.priority}</span>
+      <span class="goal-name">
+        <b>{props.g.name || "Meta"}</b>
+        <Show when={!props.folded}>
+          <small>Para el {c.dateLabel(props.g.deadline)}, {st().daysLeft < 0 ? c.timeLeft(st().daysLeft) : `en ${c.timeLeft(st().daysLeft)}`}</small>
+          <small>{source()}</small>
+        </Show>
+      </span>
+      <span class="goal-progress">
+        <span class="meter"><i style={{ width: `${st().progress * 100}%` }} /></span>
+        <b class="num">{Math.round(st().progress * 100)} %</b>
+      </span>
+      <Show when={!props.folded}>
+        <span class="goal-money">
+          <b class="num">{money(st().saved, cur())}</b>
+          <small class="num">de {money(props.g.target, cur())}</small>
+        </span>
+        <span class="goal-quota">
+          <Show when={!st().reached} fallback={<b class="up">Cumplida</b>}>
+            <b class="num">{money(st().perMonth, cur())} {st().daysLeft < c.DAYS_PER_MONTH ? "este mes" : "por mes"}</b>
+            <Show when={st().daysLeft >= 14}><small class="num">{money(st().perWeek, cur())} por semana</small></Show>
+            <small class="num">{inOther(st().perMonth, cur())} por mes</small>
           </Show>
-        </div>
+        </span>
       </Show>
-    </article>
+    </button>
   );
 }
 
-/** Metas plegadas: una línea por meta con su avance. */
-function FoldedGoals(props: { goals: Goal[] }) {
-  return (
-    <section class="card folded-goals">
-      <For each={props.goals}>
-        {(g, i) => {
-          const st = () => c.goal(g, data, usd(), today(), config().emergencyPct, config().floorPct);
-          return (
-            <button type="button" class="folded-goal" onClick={() => open({ type: "goal", id: g.id })}>
-              <span class="row">
-                <b class="accent-text prio-n">#{i() + 1}</b>
-                <b class="grow ellipsis">{g.name}</b>
-                <b class="accent-text">{Math.round(st().progress * 100)} %</b>
-              </span>
-              <span class="bar thin"><i style={{ width: `${st().progress * 100}%` }} /></span>
-            </button>
-          );
-        }}
-      </For>
-    </section>
-  );
-}
+// ---- Cuentas: el libro.
 
 const shortDate = (t: number) => new Date(t).toLocaleDateString("es-UY", { day: "numeric", month: "short" });
 
-/** Debajo del valor: tipo, tasa, interés ganado y vencimiento (plazo fijo) o ganancia (inversión). */
+/** Debajo del valor: tipo, tasa, interés ganado y vencimiento (plazo fijo) o ganancia (inversión). Lo usa también el detalle. */
 export function YieldLines(props: { a: Account }) {
   const y = () => c.yieldOf(props.a, data.movements, today());
   const cur = () => props.a.currency;
@@ -209,64 +242,60 @@ export function YieldLines(props: { a: Account }) {
   };
   return (
     <Show when={props.a.kind !== "SAVINGS"}>
-      <small class="muted">{KIND_LABEL[props.a.kind]} · {c.number(props.a.rate)} % anual · capital {money(y().capital, cur())}</small>
+      <small class="muted">{KIND_LABEL[props.a.kind]} al {c.number(props.a.rate)} % anual, capital {money(y().capital, cur())}</small>
       <Show when={props.a.kind === "TERM"} fallback={<small class="up">Ganancia estimada {signed(y().earned, cur())}</small>}>
-        <small class="up">Interés ganado {signed(y().earned, cur())} · al vencer {signed(y().atEnd ?? 0, cur())}</small>
+        <small class="up">Interés ganado {signed(y().earned, cur())}, al vencer {signed(y().atEnd ?? 0, cur())}</small>
         <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
-          Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "sin fecha"}{left() ? ` (${left()})` : ""}
+          Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "(sin fecha)"}{left() ? `, ${left()}` : ""}
         </small>
       </Show>
     </Show>
   );
 }
 
-function AccountCard(props: { a: Account }) {
+function AccountRow(props: { a: Account }) {
   const y = () => c.yieldOf(props.a, data.movements, today());
   const last = () => c.lastChange(props.a.id, data.movements);
+  const openDetail = () => open({ type: "detail", id: props.a.id });
   return (
-    <article class="card account" onClick={() => open({ type: "detail", id: props.a.id })} title="Tocá para ver el historial">
-      <header>
-        <b class="grow ellipsis">{props.a.bank || "Cuenta"}</b>
-        <Show when={props.a.kind !== "SAVINGS"}><span class="badge">{props.a.kind === "TERM" ? "PF" : "INV"}</span></Show>
-        <CurrencyTag cur={props.a.currency} />
-      </header>
-      <Show when={props.a.number}>
-        <button type="button" class="acc-number" title="Copiar el número" onClick={(e) => { e.stopPropagation(); copy(props.a.number); }}>
-          <span class="num">{props.a.number}</span>
-          <b class="accent-text">Copiar</b>
-        </button>
-      </Show>
-      <b class="num acc-value">{money(y().value, props.a.currency)}</b>
-      <div class="acc-lines">
-        <YieldLines a={props.a} />
-        <Show when={last()} fallback={<small class="muted">Sin movimientos</small>}>
-          {(l) => (
-            <small classList={{ up: l().movement.amount >= 0, down: l().movement.amount < 0 }}>
-              Último: <span class="num">{signed(l().movement.amount, props.a.currency)}</span>
-              <Show when={l().pct !== null}> ({c.percent(l().pct!)})</Show> · {shortDate(l().movement.at)}
-            </small>
-          )}
+    <div class="acct-row" classList={{ compact: compact() }} role="button" tabIndex={0} title="Ver los movimientos" onClick={openDetail} onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openDetail()}>
+      <span class="acct-id">
+        <span class="acct-bank"><b>{props.a.bank || "Cuenta"}</b><CurrencyTag cur={props.a.currency} /></span>
+        <Show when={!compact()}>
+          <span class="acct-sub">
+            <span>{KIND_LABEL[props.a.kind] ?? props.a.kind}</span>
+            <Show when={props.a.number}>
+              <button type="button" class="acct-number" title="Copiar el número" onClick={(e) => { e.stopPropagation(); copy(props.a.number); }}>
+                <span class="num">{props.a.number}</span><span class="accent-text">Copiar</span>
+              </button>
+            </Show>
+          </span>
         </Show>
-      </div>
-      <div class="acc-actions">
-        <button type="button" class="btn fill-up" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "IN" }); }}>+ Ingresar</button>
-        <button type="button" class="btn fill-down" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "OUT" }); }}>− Sacar</button>
-      </div>
-    </article>
-  );
-}
-
-/** Compacto: solo banco y saldo; se toca para ver el detalle. */
-function MiniAccountCard(props: { a: Account }) {
-  return (
-    <button type="button" class="card mini" onClick={() => open({ type: "detail", id: props.a.id })}>
-      <span class="row">
-        <b class="grow ellipsis">{props.a.bank || "Cuenta"}</b>
-        <CurrencyTag cur={props.a.currency} />
       </span>
-      <b class="num">{money(c.value(props.a, data.movements, today()), props.a.currency)}</b>
-      <Show when={props.a.kind !== "SAVINGS"}><small class="muted">{KIND_LABEL[props.a.kind]}</small></Show>
-    </button>
+      <Show when={!compact()}>
+        <span class="acct-detail">
+          <YieldLines a={props.a} />
+          <Show when={last()} fallback={<small class="muted">Sin movimientos todavía</small>}>
+            {(l) => (
+              <small classList={{ up: l().movement.amount >= 0, down: l().movement.amount < 0 }}>
+                Último: <span class="num">{signed(l().movement.amount, props.a.currency)}</span>
+                <Show when={l().pct !== null}> ({c.percent(l().pct!)})</Show>, el {shortDate(l().movement.at)}
+              </small>
+            )}
+          </Show>
+        </span>
+      </Show>
+      <span class="acct-value">
+        <b class="num">{money(y().value, props.a.currency)}</b>
+        <small class="num">{inOther(y().value, props.a.currency)}</small>
+      </span>
+      <Show when={!compact()}>
+        <span class="acct-actions">
+          <button type="button" class="btn row-in" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "IN" }); }}>Ingresar</button>
+          <button type="button" class="btn row-out" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "OUT" }); }}>Sacar</button>
+        </span>
+      </Show>
+    </div>
   );
 }
 
@@ -275,38 +304,34 @@ export function Home() {
   const goals = createMemo(sortedGoals);
   const assigned = () => c.assignedPercent(goals());
   return (
-    <div class="home">
-      <TotalCard />
-      <EmergencyCard />
-      <section>
+    <div class="home modern">
+      <Hero />
+      <section class="ledger">
         <SectionHead
           title="Metas"
-          add="Meta"
+          note={goals().length > 1 ? "en orden de prioridad" : undefined}
+          add="Nueva meta"
           onAdd={() => open({ type: "goal", id: null })}
           onSort={goals().length > 1 ? () => open({ type: "reorder", what: "goals" }) : undefined}
-          fold={goals().length ? [goalsFolded(), toggleGoalsFolded] : undefined}
+          tools={<Show when={goals().length}><IconBtn d={goalsFolded() ? PATHS.down : PATHS.up} title={goalsFolded() ? "Mostrar el detalle de las metas" : "Mostrar solo el avance"} onClick={toggleGoalsFolded} /></Show>}
         />
         <Show when={assigned() > 100.005}>
-          <p class="down strong warn">Ojo: las metas tienen asignado el {c.number(assigned())} % de los ahorros (más de 100 %).</p>
+          <p class="ledger-warn">Las metas tienen asignado el {c.number(assigned())} % de lo ahorrado: entre todas no pueden pasar de 100 %.</p>
         </Show>
-        <Show when={goals().length} fallback={<p class="empty">Poné una meta (por ejemplo US$ 5.000 para diciembre) y te digo cuánto ahorrar por mes y por semana.</p>}>
-          <Show when={!goalsFolded()} fallback={<FoldedGoals goals={goals()} />}>
-            <div class="grid"><For each={goals()}>{(g, i) => <GoalCard g={g} priority={i() + 1} />}</For></div>
-          </Show>
+        <Show when={goals().length} fallback={<p class="ledger-empty">Poné una meta, por ejemplo US$ 5.000 para diciembre, y acá vas a ver cuánto ahorrar por mes y por semana.</p>}>
+          <div class="rows"><For each={goals()}>{(g, i) => <GoalRow g={g} priority={i() + 1} folded={goalsFolded()} />}</For></div>
         </Show>
       </section>
-      <section>
+      <section class="ledger">
         <SectionHead
           title="Cuentas"
-          add="Cuenta"
+          add="Nueva cuenta"
           onAdd={() => open({ type: "account", id: null })}
           onSort={accounts().length > 1 ? () => open({ type: "reorder", what: "accounts" }) : undefined}
-          extra={<Show when={accounts().length}><IconBtn d={compact() ? PATHS.list : PATHS.grid} title={compact() ? "Expandir" : "Compacto"} onClick={toggleCompact} /></Show>}
+          tools={<Show when={accounts().length}><IconBtn d={compact() ? PATHS.list : PATHS.grid} title={compact() ? "Mostrar el detalle de las cuentas" : "Mostrar solo los saldos"} onClick={toggleCompact} /></Show>}
         />
-        <Show when={accounts().length} fallback={<p class="empty">Agregá tu primera caja de ahorro, plazo fijo o inversión: banco o billetera, número y moneda.</p>}>
-          <Show when={!compact()} fallback={<div class="grid mini-grid"><For each={accounts()}>{(a) => <MiniAccountCard a={a} />}</For></div>}>
-            <div class="grid"><For each={accounts()}>{(a) => <AccountCard a={a} />}</For></div>
-          </Show>
+        <Show when={accounts().length} fallback={<p class="ledger-empty">Agregá tu primera caja de ahorro, plazo fijo o inversión: el banco o la billetera, el número y la moneda.</p>}>
+          <div class="rows" classList={{ "rows-compact": compact() }}><For each={accounts()}>{(a) => <AccountRow a={a} />}</For></div>
         </Show>
       </section>
     </div>
