@@ -9,6 +9,7 @@ export type Dialog =
   | { type: "goal"; id: string | null }
   | { type: "editMovement"; accountId: string; movementId: string }
   | { type: "emergency" }
+  | { type: "expired"; id: string }
   | { type: "reorder"; what: "accounts" | "goals" }
   | { type: "confirm"; text: string; ok: string; run: () => void | Promise<void> };
 

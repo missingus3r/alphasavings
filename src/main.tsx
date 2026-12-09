@@ -1,18 +1,20 @@
-import { For, Show } from "solid-js";
+import { createEffect, For, on, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { Dialogs } from "./Dialogs";
+import { askNextExpired, Dialogs } from "./Dialogs";
 import { Home } from "./Home";
 import { HomeClassic } from "./HomeClassic";
 import { Settings } from "./Settings";
 import { classicHome, data, page, ready, setData, start, toasts } from "./store";
 import { applyTheme, savedTheme } from "./themes";
 import { TitleBar } from "./TitleBar";
-import { setDialog } from "./ui";
+import { dialog, setDialog } from "./ui";
 import "./styles.css";
 
 applyTheme(savedTheme());
 
 function App() {
+  // Al abrir la app, preguntar por los plazos fijos vencidos (una vez; los siguientes se encadenan al resolver).
+  createEffect(on(ready, (r) => { if (r) setTimeout(() => { if (!dialog()) askNextExpired(); }, 600); }, { defer: true }));
   return (
     <>
       <TitleBar />

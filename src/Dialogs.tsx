@@ -4,8 +4,8 @@ import type { AccountKind, Currency, MovementKind } from "./model";
 import { BANKS, KIND_LABEL } from "./model";
 import { Both, copy, CurrencyTag, Icon, money, other, signed, YieldLines } from "./Home";
 import {
-  addMovement, config, data, deleteAccount, deleteGoal, deleteMovement, editMovement, reorderAccounts, reorderGoals,
-  saveAccount, saveGoal, saveSettings, sortedAccounts, sortedGoals, today, toast, usd,
+  addMovement, closeTerm, config, data, deleteAccount, deleteGoal, deleteMovement, editMovement, extendTerm, reorderAccounts, reorderGoals,
+  saveAccount, saveGoal, saveSettings, snooze, snoozed, sortedAccounts, sortedGoals, today, toast, usd,
 } from "./store";
 import { close, dialog, type Dialog, open } from "./ui";
 
@@ -121,6 +121,95 @@ function AccountDialog(props: { id: string | null }) {
   );
 }
 
+// ---- Plazo fijo vencido: extender o cerrar.
+
+/** Abre la pregunta del próximo plazo vencido que no se dejó para después (si hay). */
+export function askNextExpired() {
+  const next = c.expiredTerms(data, today()).find((a) => !snoozed(a.id));
+  if (next) open({ type: "expired", id: next.id });
+}
+
+function ExpiredDialog(props: { id: string }) {
+  const a = data.accounts.find((x) => x.id === props.id && !x.deleted);
+  if (!a) return <Modal title="Plazo fijo">El plazo fijo ya no existe.</Modal>;
+  const plan = c.extendPlan(a, data.movements, today());
+  const capital = c.balance(a.id, data.movements);
+  const targets = c.closeTargets(data, a);
+  const [mode, setMode] = createSignal<"extend" | "close">("extend");
+  const [rateTxt, setRateTxt] = createSignal(c.number(a.rate));
+  const [end, setEnd] = createSignal(plan.end);
+  const [pick, setPick] = createSignal(false);
+  const [target, setTarget] = createSignal<string>(targets.preferred?.id ?? targets.options[0]?.id ?? "new");
+  const [busy, setBusy] = createSignal(false);
+  const [err, setErr] = createSignal("");
+  const label = (x: { bank: string; kind: AccountKind; number: string }) => `${x.bank} · ${KIND_LABEL[x.kind]}${x.number ? ` ${x.number}` : ""}`;
+  const days = () => {
+    const s = c.dayOf(plan.start);
+    const e = c.dayOf(end());
+    return s === null || e === null ? 0 : e - s;
+  };
+  const finish = () => {
+    close();
+    askNextExpired();
+  };
+  const later = () => {
+    snooze(a.id);
+    finish();
+  };
+  const run = async () => {
+    if (busy()) return;
+    if (mode() === "extend") {
+      const r = c.parseAmount(rateTxt());
+      if (r === null || r < 0) return setErr("La tasa anual no es un número válido.");
+      if (days() <= 0) return setErr("El nuevo vencimiento tiene que ser después del inicio.");
+      setBusy(true);
+      await extendTerm(a.id, r, end());
+      toast(`Plazo fijo extendido hasta el ${c.dateLabel(end())}.`);
+    } else {
+      setBusy(true);
+      await closeTerm(a.id, target());
+      toast("Plazo fijo cerrado: la plata pasó a la otra cuenta.");
+    }
+    finish();
+  };
+  return (
+    <Modal
+      title={`Venció tu plazo fijo en ${a.bank}`}
+      foot={<><span class="err">{err()}</span><button type="button" class="btn" onClick={later}>Después</button><button type="button" class="btn primary" disabled={busy()} onClick={run}>{mode() === "extend" ? "Extender" : "Cerrar plazo"}</button></>}
+    >
+      <div class="expired-sum">
+        <div><small>Capital</small><b class="num">{money(capital, a.currency)}</b></div>
+        <div><small>Interés ganado</small><span class="tag-est"><b class="num">{signed(plan.interest, a.currency)}</b></span></div>
+        <div><small>Total</small><b class="num">{money(capital + plan.interest, a.currency)}</b></div>
+      </div>
+      <small class="muted">Venció el {c.dateLabel(a.endDate)}. ¿Qué hacemos con la plata?</small>
+      <Seg value={mode()} onChange={(v) => { setMode(v); setErr(""); }} options={[["extend", "Extender"], ["close", "Cerrar"]]} />
+      <Show when={mode() === "extend"} fallback={
+        <div class="expired-close">
+          <Show when={targets.preferred && !pick()} fallback={
+            field("¿A qué cuenta va la plata?", (
+              <select value={target()} onChange={(e) => setTarget(e.currentTarget.value)}>
+                <For each={targets.options}>{(x) => <option value={x.id}>{label(x)}</option>}</For>
+                <option value="new">Crear caja de ahorro en {a.bank}</option>
+              </select>
+            ), `Solo cuentas en ${a.currency === "USD" ? "dólares" : "pesos"}, la misma moneda del plazo.`)
+          }>
+            <p class="expired-to">Va a <b>{label(targets.preferred!)}</b> <button type="button" class="link" onClick={() => setPick(true)}>Elegir otra</button></p>
+          </Show>
+          <small class="hint">Pasan {money(capital + plan.interest, a.currency)} y el plazo queda en «Cerradas», con su historial. No cambia el reparto entre fondo y metas.</small>
+        </div>
+      }>
+        <div class="row3">
+          {field("Tasa (% anual)", <input type="text" inputmode="decimal" value={rateTxt()} onInput={(e) => setRateTxt(e.currentTarget.value)} />)}
+          {field("Desde", <input type="date" value={plan.start} disabled />)}
+          {field("Nuevo vencimiento", <input type="date" value={end()} onInput={(e) => setEnd(e.currentTarget.value)} />, days() > 0 ? `Plazo: ${days()} días` : "Tiene que ser después del inicio")}
+        </div>
+        <small class="hint">El interés se suma al capital: arranca con {money(capital + plan.interest, a.currency)}.</small>
+      </Show>
+    </Modal>
+  );
+}
+
 const MV_LABEL: Record<MovementKind, string> = { IN: "Ingresar", OUT: "Sacar", SET: "Corregir" };
 
 function MovementDialog(props: { accountId: string; kind: MovementKind }) {
@@ -225,11 +314,16 @@ function Detail(props: { id: string }) {
             foot={
               <>
                 <button type="button" class="btn danger" onClick={() => open({ type: "confirm", text: `¿Borrar ${acc().bank} ${acc().number} y todos sus movimientos? Se borra también en el celular.`, ok: "Borrar cuenta", run: () => deleteAccount(acc().id) })}>Borrar cuenta</button>
+                <Show when={!c.isClosed(acc())} fallback={<><span class="grow" /><span class="muted">Cerrada el {new Date(acc().closedAt!).toLocaleDateString("es-UY")}</span></>}>
                 <button type="button" class="btn" onClick={() => open({ type: "account", id: acc().id }, self)}>Editar cuenta</button>
                 <span class="grow" />
+                <Show when={c.expiredTerms(data, today()).some((x) => x.id === acc().id)}>
+                  <button type="button" class="btn fill-accent" onClick={() => open({ type: "expired", id: acc().id }, self)}>Vencido: decidir</button>
+                </Show>
                 <button type="button" class="btn fill-accent" onClick={() => open({ type: "movement", accountId: acc().id, kind: "SET" }, self)}>Corregir</button>
                 <button type="button" class="btn fill-down" onClick={() => open({ type: "movement", accountId: acc().id, kind: "OUT" }, self)}>− Sacar</button>
                 <button type="button" class="btn fill-up" onClick={() => open({ type: "movement", accountId: acc().id, kind: "IN" }, self)}>+ Ingresar</button>
+                </Show>
               </>
             }
           >
@@ -279,6 +373,7 @@ function Detail(props: { id: string }) {
                           <small class="muted">
                             {new Date(m.at).toLocaleString("es-UY", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} · {KIND_ROW[m.kind] ?? m.kind}
                             {m.fromEmergency ? " · del fondo de emergencia" : ""}
+                            {m.transferId ? " · transferencia" : ""}
                             {m.note ? ` · ${m.note}` : ""}
                           </small>
                           <Show when={sp() && (sp()!.toFund > 0.5 || sp()!.toGoals > 0.5)}>
@@ -480,6 +575,7 @@ export function Dialogs() {
           <Match when={d.type === "detail" && d}>{(x) => <Detail id={x().id} />}</Match>
           <Match when={d.type === "goal" && d}>{(x) => <GoalDialog id={x().id} />}</Match>
           <Match when={d.type === "emergency"}><EmergencyDialog /></Match>
+          <Match when={d.type === "expired" && d}>{(x) => <ExpiredDialog id={x().id} />}</Match>
           <Match when={d.type === "reorder" && d}>{(x) => <ReorderDialog what={x().what} />}</Match>
           <Match when={d.type === "confirm" && d}>{(x) => <Confirm text={x().text} ok={x().ok} run={x().run} />}</Match>
         </Switch>

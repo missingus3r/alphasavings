@@ -339,3 +339,13 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--text2); font-weight: 600;
 .btn.row-in:hover { background: var(--up); border-color: var(--up); color: var(--on-up); }
 .btn.row-out:hover { background: var(--down); border-color: var(--down); color: var(--on-down); }
 .settings-block .seg { max-width: 380px; }
+
+/* Plazo fijo vencido */
+.expired-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.expired-sum > div { display: flex; flex-direction: column; gap: 4px; background: var(--surface2); border-radius: 10px; padding: 10px 12px; }
+.expired-sum small { color: var(--text2); font-size: 12px; }
+.expired-sum b { font-size: 17px; }
+.expired-sum .tag-est b { font-size: 14px; }
+.expired-close { display: flex; flex-direction: column; gap: 8px; }
+.expired-to { margin: 0; }
+.link { background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; font-size: 13px; }
