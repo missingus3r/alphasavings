@@ -117,6 +117,7 @@ function GoalCard(props: { g: Goal; priority: number }) {
         <Both v={props.g.target} cur={props.g.currency} />
         <Show when={props.g.percent != null}><small class="accent-text">Recibe el {c.number(props.g.percent!)} % de los ahorros</small></Show>
         <small classList={{ down: st().overdue }}>Para el {c.dateLabel(props.g.deadline)} · {c.timeLeft(st().daysLeft)}{scope()}</small>
+        <Show when={props.g.note}><small class="goal-note">{props.g.note}</small></Show>
       </div>
       <div class="bar"><i style={{ width: `${st().progress * 100}%` }} /></div>
       <Show when={!st().reached} fallback={<b class="up">¡Meta cumplida! Tenés {money(st().saved, props.g.currency)}</b>}>

@@ -1,6 +1,6 @@
 //! Mongo: conexión, prueba de conexión (ping) y lectura/escritura de las tres colecciones.
 
-use crate::model::{normalize_number, Account, Goal, Movement, Settings, Snapshot, COLL_ACCOUNTS, COLL_GOALS, COLL_MOVEMENTS, COLL_SETTINGS};
+use crate::model::{normalize_number, Account, Expense, Goal, Movement, Payment, Settings, Snapshot, COLL_ACCOUNTS, COLL_EXPENSES, COLL_GOALS, COLL_MOVEMENTS, COLL_PAYMENTS, COLL_SETTINGS};
 use futures_util::TryStreamExt;
 use mongodb::bson::{self, doc, Bson, Document};
 use mongodb::error::ErrorKind;
@@ -160,11 +160,15 @@ pub async fn read_all(db: &Database) -> Result<Remote, String> {
     let m = read_coll::<Movement>(db, COLL_MOVEMENTS).await?;
     let g = read_coll::<Goal>(db, COLL_GOALS).await?;
     let s = read_coll::<Settings>(db, COLL_SETTINGS).await?;
+    let e = read_coll::<Expense>(db, COLL_EXPENSES).await?;
+    let p = read_coll::<Payment>(db, COLL_PAYMENTS).await?;
     let mut unreadable = a.unreadable;
     unreadable.extend(m.unreadable);
     unreadable.extend(g.unreadable);
     unreadable.extend(s.unreadable);
-    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items, settings: s.items }, unreadable })
+    unreadable.extend(e.unreadable);
+    unreadable.extend(p.unreadable);
+    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items, settings: s.items, expenses: e.items, payments: p.items }, unreadable })
 }
 
 /// Sube cada cosa con ReplaceOne + upsert (`_id` = id).

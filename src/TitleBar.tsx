@@ -37,12 +37,15 @@ export function TitleBar() {
         <button type="button" classList={{ on: page() === "home" }} onClick={() => setPage("home")}>
           Ahorros
         </button>
+        <button type="button" classList={{ on: page() === "expenses" }} onClick={() => setPage("expenses")}>
+          Gastos
+        </button>
         <button type="button" classList={{ on: page() === "settings" }} onClick={() => setPage("settings")}>
           Ajustes
         </button>
       </nav>
       <span class="grow" data-tauri-drag-region />
-      <Show when={page() === "home"}>
+      <Show when={page() !== "settings"}>
         <button type="button" class="icon-btn eye-btn" title={hidden() ? "Mostrar montos" : "Ocultar montos"} aria-label={hidden() ? "Mostrar montos" : "Ocultar montos"} onClick={toggleHidden}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" class="ico">
             <Show

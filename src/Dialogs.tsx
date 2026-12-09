@@ -8,8 +8,9 @@ import {
   saveAccount, saveGoal, saveSettings, snooze, snoozed, sortedAccounts, sortedGoals, today, toast, usd,
 } from "./store";
 import { close, dialog, type Dialog, open } from "./ui";
+import { ExpenseDialog, ExpenseMonthDialog } from "./ExpenseDialogs";
 
-function Modal(props: { title: string; wide?: boolean; children: JSX.Element; foot?: JSX.Element }) {
+export function Modal(props: { title: string; wide?: boolean; children: JSX.Element; foot?: JSX.Element }) {
   const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
   onMount(() => window.addEventListener("keydown", onKey));
   onCleanup(() => window.removeEventListener("keydown", onKey));
@@ -29,7 +30,7 @@ function Modal(props: { title: string; wide?: boolean; children: JSX.Element; fo
   );
 }
 
-function Seg<T extends string>(props: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+export function Seg<T extends string>(props: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div class="seg">
       <For each={props.options}>
@@ -43,13 +44,20 @@ function Seg<T extends string>(props: { value: T; options: [T, string][]; onChan
   );
 }
 
-const field = (label: string, el: JSX.Element, hint?: string) => (
-  <label class="field">
-    <span>{label}</span>
-    {el}
-    <Show when={hint}><small>{hint}</small></Show>
-  </label>
-);
+/**
+ * Un campo con su etiqueta. Si la ayuda cambia mientras se escribe (depende de lo escrito), pasarla como función:
+ * calculada al llamar a `field`, cada tecla vuelve a armar el campo entero y el cursor se va del cuadro.
+ */
+export const field = (label: string, el: JSX.Element, hint?: string | (() => string | undefined)) => {
+  const h = () => (typeof hint === "function" ? hint() : hint);
+  return (
+    <label class="field">
+      <span>{label}</span>
+      {el}
+      <Show when={h()}><small>{h()}</small></Show>
+    </label>
+  );
+};
 
 const plusDays = (iso: string, days: number) => c.isoOf(new Date(Date.parse(`${iso}T12:00:00`) + days * 86_400_000));
 
@@ -106,7 +114,7 @@ function AccountDialog(props: { id: string | null }) {
           {field(kind() === "TERM" ? "Tasa del banco (% anual)" : "Rendimiento (% anual)", <input type="text" inputmode="decimal" value={rateTxt()} onInput={(e) => setRateTxt(e.currentTarget.value)} placeholder="5,5" />, kind() === "TERM" ? "Interés simple" : undefined)}
           {field(kind() === "TERM" ? "Fecha de constitución" : "Desde", <input type="date" value={startDate()} onInput={(e) => setStart(e.currentTarget.value)} />)}
           <Show when={kind() === "TERM"}>
-            {field("Vencimiento", <input type="date" value={endDate()} onInput={(e) => setEnd(e.currentTarget.value)} />, (termDays() ?? 0) > 0 ? `Plazo: ${termDays()} días` : "Tiene que ser después del inicio")}
+            {field("Vencimiento", <input type="date" value={endDate()} onInput={(e) => setEnd(e.currentTarget.value)} />, () => ((termDays() ?? 0) > 0 ? `Plazo: ${termDays()} días` : "Tiene que ser después del inicio"))}
           </Show>
         </div>
         <Show when={kind() === "INVEST"}>
@@ -202,7 +210,7 @@ function ExpiredDialog(props: { id: string }) {
         <div class="row3">
           {field("Tasa (% anual)", <input type="text" inputmode="decimal" value={rateTxt()} onInput={(e) => setRateTxt(e.currentTarget.value)} />)}
           {field("Desde", <input type="date" value={plan.start} disabled />)}
-          {field("Nuevo vencimiento", <input type="date" value={end()} onInput={(e) => setEnd(e.currentTarget.value)} />, days() > 0 ? `Plazo: ${days()} días` : "Tiene que ser después del inicio")}
+          {field("Nuevo vencimiento", <input type="date" value={end()} onInput={(e) => setEnd(e.currentTarget.value)} />, () => (days() > 0 ? `Plazo: ${days()} días` : "Tiene que ser después del inicio"))}
         </div>
         <small class="hint">El interés se suma al capital: arranca con {money(capital + plan.interest, a.currency)}.</small>
       </Show>
@@ -248,7 +256,7 @@ function MovementDialog(props: { accountId: string; kind: MovementKind }) {
       {field("Nota (opcional)", <input type="text" value={note()} onInput={(e) => setNote(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} />)}
       <Show when={mode() === "OUT" && hasFund}>
         {field("¿De dónde sale?", <Seg value={fromFund()} onChange={setFromFund} options={[["no", "General"], ["si", "Fondo de emergencia"]]} />,
-          fromFund() === "si" ? "Baja solo el fondo; las metas quedan igual. Los próximos ingresos lo reponen primero." : "Baja todo en proporción: el fondo y lo que va a las metas.")}
+          () => (fromFund() === "si" ? "Baja solo el fondo; las metas quedan igual. Los próximos ingresos lo reponen primero." : "Baja todo en proporción: el fondo y lo que va a las metas."))}
       </Show>
       <Show when={delta() !== null && Math.abs(delta()!) >= 0.005}>
         <div class="preview">
@@ -409,6 +417,7 @@ function GoalDialog(props: { id: string | null }) {
   const [acc, setAcc] = createSignal<string>(old?.accountId ?? "");
   const [prio, setPrio] = createSignal(String(Math.min(Math.max(currentPrio, 1), maxPrio)));
   const [pctTxt, setPctTxt] = createSignal(old?.percent != null ? c.number(old.percent) : "");
+  const [note, setNote] = createSignal(old?.note ?? "");
   const [err, setErr] = createSignal("");
   const pct = () => {
     if (!pctTxt().trim()) return null;
@@ -425,7 +434,7 @@ function GoalDialog(props: { id: string | null }) {
     if (!Number.isInteger(p) || p < 1 || p > maxPrio) return setErr(`La prioridad va de 1 a ${maxPrio}.`);
     if (pct() === undefined) return setErr("El porcentaje va de 0 a 100.");
     const percent = pct() ?? null;
-    await saveGoal(props.id, { name: name().trim(), target: t, currency: cur(), deadline: deadline(), accountId: percent !== null ? null : acc() || null, percent }, p);
+    await saveGoal(props.id, { name: name().trim(), target: t, currency: cur(), deadline: deadline(), accountId: percent !== null ? null : acc() || null, percent, note: note().trim() }, p);
     close();
   };
   return (
@@ -442,7 +451,7 @@ function GoalDialog(props: { id: string | null }) {
     >
       {field("Para qué", <input type="text" value={name()} onInput={(e) => setName(e.currentTarget.value)} placeholder="Viaje, auto, colchón…" />)}
       <div class="row2">
-        {field("Monto objetivo", <input type="text" inputmode="decimal" value={target()} onInput={(e) => setTarget(e.currentTarget.value)} placeholder="5.000" />, (() => { const v = c.parseAmount(target()); return v === null ? undefined : `= ${c.money(c.convert(v, cur(), other(cur()), usd()), other(cur()))} al dólar de hoy`; })())}
+        {field("Monto objetivo", <input type="text" inputmode="decimal" value={target()} onInput={(e) => setTarget(e.currentTarget.value)} placeholder="5.000" />, () => { const v = c.parseAmount(target()); return v === null ? undefined : `= ${c.money(c.convert(v, cur(), other(cur()), usd()), other(cur()))} al dólar de hoy`; })}
         {field("Moneda", <Seg value={cur()} onChange={setCur} options={[["UYU", "Pesos ($)"], ["USD", "Dólares (US$)"]]} />)}
       </div>
       <div class="row3">
@@ -469,6 +478,7 @@ function GoalDialog(props: { id: string | null }) {
           Le tocan {money((c.available(data, cur(), usd(), today(), config().emergencyPct, config().floorPct) * (pct() as number)) / 100, cur())} de lo que tenés hoy · entre todas las metas: {c.number(others + (pct() as number))} %
         </small>
       </Show>
+      {field("Notas (opcional)", <textarea rows={3} value={note()} onInput={(e) => setNote(e.currentTarget.value)} placeholder="Qué incluye, links, ideas…" />)}
     </Modal>
   );
 }
@@ -671,6 +681,8 @@ export function Dialogs() {
           <Match when={d.type === "emergency"}><EmergencyDialog /></Match>
           <Match when={d.type === "expired" && d}>{(x) => <ExpiredDialog id={x().id} />}</Match>
           <Match when={d.type === "reorder" && d}>{(x) => (x().what === "accounts" ? <BankReorderDialog /> : <ReorderDialog what="goals" />)}</Match>
+          <Match when={d.type === "expense" && d}>{(x) => <ExpenseDialog id={x().id} />}</Match>
+          <Match when={d.type === "expenseMonth" && d}>{(x) => <ExpenseMonthDialog id={x().id} month={x().month} />}</Match>
           <Match when={d.type === "confirm" && d}>{(x) => <Confirm text={x().text} ok={x().ok} run={x().run} />}</Match>
         </Switch>
       )}

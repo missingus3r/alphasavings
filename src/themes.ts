@@ -97,6 +97,13 @@ export function varsOf(p: Palette) {
 
 export const isDark = (p: Palette) => luminance(p.bg) < 0.4;
 
+/**
+ * Colores de los tipos de gasto (paleta categórica validada para daltonismo, en orden fijo): una versión
+ * para fondos claros y otra para oscuros. El octavo lugar es «Otros», en gris.
+ */
+export const CAT_LIGHT = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"];
+export const CAT_DARK = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef"];
+
 const KEY = "alphasavings.theme";
 export const themeOf = (id: string) => PALETTES.find((t) => t.id === id) ?? PALETTES.find((t) => t.id === "oscuro")!;
 export const savedTheme = () => localStorage.getItem(KEY) ?? "oscuro";
@@ -107,4 +114,5 @@ export function applyTheme(id: string) {
   const r = document.documentElement.style;
   for (const [k, v] of Object.entries(varsOf(t))) r.setProperty(`--${k}`, v);
   r.colorScheme = isDark(t) ? "dark" : "light";
+  (isDark(t) ? CAT_DARK : CAT_LIGHT).forEach((c, i) => r.setProperty(`--cat-${i}`, c));
 }

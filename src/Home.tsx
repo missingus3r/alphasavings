@@ -207,6 +207,7 @@ function GoalRow(props: { g: Goal; priority: number; folded: boolean }) {
         <Show when={!props.folded}>
           <small>Para el {c.dateLabel(props.g.deadline)}, {st().daysLeft < 0 ? c.timeLeft(st().daysLeft) : `en ${c.timeLeft(st().daysLeft)}`}</small>
           <small>{source()}</small>
+          <Show when={props.g.note}><small class="goal-note">{props.g.note}</small></Show>
         </Show>
       </span>
       <span class="goal-progress">

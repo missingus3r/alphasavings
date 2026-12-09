@@ -1,6 +1,7 @@
-import { createEffect, For, on, Show } from "solid-js";
+import { createEffect, For, Match, on, Show, Switch } from "solid-js";
 import { render } from "solid-js/web";
 import { askNextExpired, Dialogs } from "./Dialogs";
+import { Expenses } from "./ExpensesPage";
 import { Home } from "./Home";
 import { HomeClassic } from "./HomeClassic";
 import { Settings } from "./Settings";
@@ -28,9 +29,10 @@ function App() {
       <TitleBar />
       <main class="main">
         <Show when={ready()} fallback={<div class="boot">Abriendo…</div>}>
-          <Show when={page() === "home"} fallback={<Settings />}>
-            <Show when={classicHome()} fallback={<Home />}><HomeClassic /></Show>
-          </Show>
+          <Switch fallback={<Settings />}>
+            <Match when={page() === "home"}><Show when={classicHome()} fallback={<Home />}><HomeClassic /></Show></Match>
+            <Match when={page() === "expenses"}><Expenses /></Match>
+          </Switch>
         </Show>
       </main>
       <Dialogs />

@@ -14,6 +14,10 @@ pub const COLL_GOALS: &str = "metas";
 /// Ajustes que viajan con los datos: un solo documento, `_id` = "app" (fondo de emergencia y su piso).
 pub const COLL_SETTINGS: &str = "ajustes";
 pub const SETTINGS_ID: &str = "app";
+/// Gastos recurrentes (solo del escritorio por ahora: el celular no lee estas colecciones).
+pub const COLL_EXPENSES: &str = "gastos";
+/// Lo que pasó con un gasto en un mes (pagado con tal monto, o que no se pagó). `_id` = "<gasto>:<AAAA-MM>".
+pub const COLL_PAYMENTS: &str = "gastos_pagos";
 
 fn uyu() -> String {
     "UYU".into()
@@ -128,6 +132,9 @@ pub struct Goal {
     /// todo lo de `accountId` (o de todas las cuentas).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<f64>,
+    /// Notas libres. Sin notas no se escribe (el celular no lo conoce).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -151,6 +158,109 @@ pub struct Settings {
     pub extra: Map<String, Value>,
 }
 
+/// Un precio que rige desde un mes (así el histórico no cambia si sube la suscripción).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PricePoint {
+    /// "AAAA-MM".
+    #[serde(default)]
+    pub from: String,
+    #[serde(default)]
+    pub amount: f64,
+    #[serde(default = "uyu")]
+    pub currency: String,
+}
+
+/// Un gasto recurrente: servicio, suscripción, préstamo… con cuándo se paga y con qué.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Expense {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Tipo: «Servicios», «Suscripciones», … (texto libre).
+    #[serde(default)]
+    pub category: String,
+    /// El monto vigente (el último de `prices`).
+    #[serde(default)]
+    pub amount: f64,
+    #[serde(default = "uyu")]
+    pub currency: String,
+    /// Monto aproximado (nafta, la tarjeta…).
+    #[serde(default)]
+    pub approx: bool,
+    /// true = débito automático; false = se paga a mano.
+    #[serde(default)]
+    pub auto: bool,
+    /// Tarjeta o cuenta con la que se paga (texto libre).
+    #[serde(default)]
+    pub paid_with: String,
+    /// Día del mes, como texto: "10", "18-20".
+    #[serde(default)]
+    pub day: String,
+    /// "MONTHLY", "EVENTUAL" o "ONCE".
+    #[serde(default = "monthly")]
+    pub freq: String,
+    /// Meses (1-12) en que se paga. Mensual sin meses = todos.
+    #[serde(default)]
+    pub months: Vec<i64>,
+    /// Desde qué mes cuenta ("AAAA-MM").
+    #[serde(default)]
+    pub from: String,
+    /// Hasta qué mes (incluido); null = sigue.
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
+    pub prices: Vec<PricePoint>,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Lo que pasó con un gasto en un mes. Sin registro, vale lo previsto.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Payment {
+    pub id: String,
+    #[serde(default)]
+    pub expense_id: String,
+    /// "AAAA-MM".
+    #[serde(default)]
+    pub month: String,
+    /// "PAID" (pagado) o "SKIPPED" (no se pagó este mes).
+    #[serde(default = "paid")]
+    pub status: String,
+    #[serde(default)]
+    pub amount: f64,
+    #[serde(default = "uyu")]
+    pub currency: String,
+    /// Cuándo se marcó (ms).
+    #[serde(default)]
+    pub at: i64,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+fn monthly() -> String {
+    "MONTHLY".into()
+}
+fn paid() -> String {
+    "PAID".into()
+}
+
 macro_rules! synced {
     ($t:ty) => {
         impl Synced for $t {
@@ -167,6 +277,8 @@ synced!(Account);
 synced!(Movement);
 synced!(Goal);
 synced!(Settings);
+synced!(Expense);
+synced!(Payment);
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -179,6 +291,10 @@ pub struct Snapshot {
     pub goals: Vec<Goal>,
     #[serde(default)]
     pub settings: Vec<Settings>,
+    #[serde(default)]
+    pub expenses: Vec<Expense>,
+    #[serde(default)]
+    pub payments: Vec<Payment>,
 }
 
 /// "Gana el más nuevo": por id queda la versión con `updatedAt` mayor (a igualdad, la local).
@@ -200,6 +316,8 @@ pub fn merge(local: &Snapshot, remote: &Snapshot) -> Snapshot {
         movements: merge_lists(&local.movements, &remote.movements),
         goals: merge_lists(&local.goals, &remote.goals),
         settings: merge_lists(&local.settings, &remote.settings),
+        expenses: merge_lists(&local.expenses, &remote.expenses),
+        payments: merge_lists(&local.payments, &remote.payments),
     }
 }
 
@@ -285,6 +403,18 @@ mod tests {
         // Sin prioridad ni %, no se escriben (el celular los lee como null).
         let back = serde_json::to_value(&serde_json::from_value::<Goal>(serde_json::json!({ "id": "h" })).unwrap()).unwrap();
         assert!(back.get("order").is_none() && back.get("percent").is_none());
+    }
+
+    #[test]
+    fn expenses_and_payments_defaults() {
+        let e: Expense = serde_json::from_value(serde_json::json!({ "id": "e", "name": "Spotify", "amount": 15, "currency": "USD", "months": [1, 7], "prices": [{ "from": "2026-12", "amount": 15 }] })).unwrap();
+        assert_eq!((e.freq.as_str(), e.amount, e.months.clone(), e.until.clone()), ("MONTHLY", 15.0, vec![1, 7], None));
+        assert_eq!(e.prices[0].currency, "UYU");
+        let p: Payment = serde_json::from_value(serde_json::json!({ "id": "e:2026-12", "expenseId": "e", "month": "2026-12", "amount": 15.5 })).unwrap();
+        assert_eq!(p.status, "PAID");
+        // Un archivo viejo (sin gastos) se sigue leyendo.
+        let s: Snapshot = serde_json::from_value(serde_json::json!({ "accounts": [] })).unwrap();
+        assert!(s.expenses.is_empty() && s.payments.is_empty());
     }
 
     #[test]

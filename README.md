@@ -1,6 +1,6 @@
 # AlphaSavings
 
-Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pesos uruguayos y dólares, con metas que te dicen cuánto poner por mes y por semana. App de escritorio de la AlphaSuite (Tauri 2 + Rust + SolidJS), sincronizada por MongoDB con la versión para el celular.
+Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pesos uruguayos y dólares, con metas que te dicen cuánto poner por mes y por semana. Y tus gastos recurrentes (servicios, suscripciones, cuotas) con su histórico mes a mes. App de escritorio de la AlphaSuite (Tauri 2 + Rust + SolidJS), sincronizada por MongoDB con la versión para el celular.
 
 ![Inicio moderno, tema oscuro](docs/inicio-oscuro.png)
 
@@ -12,7 +12,7 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
   - **Plazo fijo**: tasa anual, inicio y vencimiento. Interés simple hasta hoy (sin pasar del vencimiento), días que faltan y total al vencimiento.
   - **Inversión**: tasa anual desde la fecha de inicio, con interés simple o compuesto (se capitaliza cada día), a elección.
 - **Movimientos**: ingresar, sacar o **corregir** el saldo (una corrección no cuenta como ingreso ni retiro). Cada movimiento muestra cuánto cambió el saldo en % respecto al anterior; en el historial se toca uno para corregir su monto o su nota, o se borra.
-- **Metas** en pesos o dólares, para todas las cuentas o una sola: cuánto tenés, cuánto te falta, % de avance y cuánto ahorrar **por mes** y **por semana** hasta la fecha. Se recalculan solas cada día. Todos los montos se ven en las dos monedas.
+- **Metas** en pesos o dólares (con notas), para todas las cuentas o una sola: cuánto tenés, cuánto te falta, % de avance y cuánto ahorrar **por mes** y **por semana** hasta la fecha. Se recalculan solas cada día. Todos los montos se ven en las dos monedas.
 - **Prioridad y orden**: cuentas y metas se ordenan arrastrando (o con flechas); las cuentas, **por banco** (primero los bancos y, dentro de cada uno, sus cuentas); en las metas, el orden es la **prioridad** (#1, #2…).
 - **Metas con %** de los ahorros y **reparto inteligente** de cada ingreso: primero la cuota del mes de cada meta por prioridad, después se repone el fondo de emergencia y el resto adelanta las metas (con un piso mínimo para el fondo). En el historial se ve cuánto de cada ingreso fue a metas y cuánto al fondo.
 - **Fondo de emergencia** (% del total, sincronizado en la colección `ajustes`): un retiro general baja todo en proporción, uno «del fondo» baja solo el fondo.
@@ -23,6 +23,11 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
 - La **ganancia estimada** de las inversiones y el **interés ganado** de los plazos fijos van en una etiqueta ámbar, aparte de los ingresos en verde.
 - Cada cuenta con el **color de su tipo** de fondo: caja de ahorro azul, plazo fijo violeta, inversión rosa, con una leyenda arriba de la lista.
 - **17 temas** de colores planos (Claro, Papel, Arena, Menta, Cielo, Rosa, Limón, Oscuro, Grafito, Noche, Océano, Bosque, Lila, Vino, Atardecer, Alto contraste y Negro total), los mismos del celular. Las letras salen solas en negro o blanco según el contraste con el fondo, así siempre se leen. Las columnas se acomodan al ancho de la ventana.
+- **Gastos** (pestaña aparte): los gastos recurrentes con su tipo (servicios, suscripciones, IA, transporte… o uno propio), monto en pesos o dólares (o aproximado), día del mes, si se paga **automático o a mano** y con qué tarjeta o cuenta. Cada uno puede ser **mensual** (todos los meses o algunos), **eventual** (por ejemplo una vez al año, en marzo) o **de una sola vez**, con fecha de alta y de baja.
+  - Arriba, el total del mes **pasado a pesos y a dólares**, y lo que está en cada moneda **por separado**, cuánto ya se pagó y cuánto falta, con una franja por tipo (tocá un tipo para ver solo esos).
+  - La lista del mes, por día: lo automático se da por cobrado al llegar el día; lo manual se marca **pagado** (con el monto real si vino distinto) o «no se pagó este mes». Se puede mirar cualquier mes, para atrás o para adelante.
+  - Si sube un precio, el monto nuevo **rige desde el mes que elijas** y los meses de antes no cambian.
+  - **Métricas** del año (total, promedio por mes, mes más caro y más barato, gráfico mes a mes de pesos y dólares, por tipo, por tarjeta o cuenta, automático o manual, fijos o eventuales, los que más pesan) y el **histórico por mes**.
 - **Funciona sin conexión**: todo se guarda primero en la PC y se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar.
 
 | Detalle de un plazo fijo | Ajustes y conexión |
@@ -57,7 +62,7 @@ cd src-tauri && cargo test    # modelo, mezcla, URI y lectura de Mongo
 
 ## Configurar la base
 
-AlphaSavings guarda todo en una base MongoDB llamada `ahorros` (por ejemplo un cluster gratis de [MongoDB Atlas](https://www.mongodb.com/atlas)), con cuatro colecciones: `cuentas`, `movimientos`, `metas` y `ajustes` (un solo documento `app` con el fondo de emergencia). Un documento por cosa, con `_id` igual a su `id`.
+AlphaSavings guarda todo en una base MongoDB llamada `ahorros` (por ejemplo un cluster gratis de [MongoDB Atlas](https://www.mongodb.com/atlas)), con seis colecciones: `cuentas`, `movimientos`, `metas`, `ajustes` (un solo documento `app` con el fondo de emergencia), `gastos` y `gastos_pagos` (lo marcado en cada mes, con `_id` = `<gasto>:<AAAA-MM>`). Un documento por cosa, con `_id` igual a su `id`.
 
 1. Abrí **Ajustes → Conexión con la base**.
 2. Pegá tu URI, por ejemplo `mongodb+srv://<usuario>:<contraseña>@<cluster>.mongodb.net/`. La contraseña se ve tapada; tocá el ojo para verla.

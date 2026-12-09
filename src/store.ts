@@ -5,15 +5,16 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
-import type { Account, AccountKind, Currency, Goal, Movement, MovementKind, Settings, Snapshot, SyncStatus } from "./model";
+import { monthOf, paymentId, withPrice } from "./expenses";
+import type { Account, AccountKind, Currency, Expense, ExpenseFreq, Goal, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
 import { configOf } from "./model";
 
-export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [] });
+export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [], expenses: [], payments: [] });
 /** Fondo de emergencia y piso vigentes (viajan con los datos). */
 export const config = () => configOf(data);
 export const [status, setStatus] = createSignal<SyncStatus>({ state: "idle", at: 0, reason: null });
 export const [ready, setReady] = createSignal(false);
-export const [page, setPage] = createSignal<"home" | "settings">("home");
+export const [page, setPage] = createSignal<"home" | "expenses" | "settings">("home");
 export const [now, setNow] = createSignal(Date.now());
 export const today = () => todayIso(new Date(now()));
 // ---- Preferencias de esta PC (no viajan): ocultar montos, cuentas compactas y secciones plegadas.
@@ -92,7 +93,7 @@ async function refreshRate(force = false) {
 const uuid = () => crypto.randomUUID();
 const stamp = () => Date.now();
 
-async function put(coll: "cuentas" | "movimientos" | "metas" | "ajustes", item: Account | Movement | Goal | Settings) {
+async function put(coll: "cuentas" | "movimientos" | "metas" | "ajustes" | "gastos" | "gastos_pagos", item: Account | Movement | Goal | Settings | Expense | Payment) {
   try {
     const s = await invoke<Snapshot>("put", { coll, item });
     setData(reconcile(s));
@@ -227,6 +228,8 @@ export interface GoalForm {
   accountId: string | null;
   /** null = cuenta todo lo de su cuenta (o de todas). */
   percent: number | null;
+  /** Vacía = sin notas (no se escribe). */
+  note: string;
 }
 
 /** Guarda la meta en la prioridad elegida (1 = la primera) y corre a las demás, como el celular. */
@@ -235,6 +238,7 @@ export async function saveGoal(id: string | null, f: GoalForm, priority: number)
   const t = stamp();
   const g: Goal = old ? { ...JSON.parse(JSON.stringify(old)), ...f, updatedAt: t } : { id: uuid(), createdAt: t, updatedAt: t, deleted: false, ...f };
   if (g.percent == null) delete g.percent;
+  if (!g.note) delete g.note;
   const ordered: Goal[] = byPriority(data.goals.filter((x) => x.id !== g.id)).map((x) => JSON.parse(JSON.stringify(x)));
   ordered.splice(Math.min(Math.max(priority - 1, 0), ordered.length), 0, g);
   for (const [i, x] of ordered.entries()) {
@@ -246,6 +250,77 @@ export async function saveGoal(id: string | null, f: GoalForm, priority: number)
 export async function deleteGoal(id: string) {
   const g = data.goals.find((x) => x.id === id);
   if (g) await put("metas", { ...JSON.parse(JSON.stringify(g)), deleted: true, updatedAt: stamp() });
+}
+
+// ---- Gastos recurrentes.
+
+/** Mes que se mira en Gastos ("AAAA-MM"). Arranca en el actual. */
+export const [expMonth, setExpMonth] = createSignal(monthOf(todayIso()));
+/** Plegados en Gastos (preferencias de esta PC). */
+export const [endedOpen, toggleEndedOpen] = prefSignal("endedExpensesOpen");
+
+export interface ExpenseForm {
+  name: string;
+  category: string;
+  amount: number;
+  currency: Currency;
+  approx: boolean;
+  auto: boolean;
+  paidWith: string;
+  day: string;
+  freq: ExpenseFreq;
+  months: number[];
+  from: string;
+  until: string | null;
+  note: string;
+}
+
+/**
+ * Guarda un gasto. Si cambió el monto o la moneda, el precio nuevo rige desde `priceFrom` y los meses
+ * de antes quedan con el que tenían (así el histórico no cambia).
+ */
+export async function saveExpense(id: string | null, f: ExpenseForm, priceFrom: string): Promise<string> {
+  const old = id ? data.expenses?.find((e) => e.id === id) : undefined;
+  const t = stamp();
+  if (old) {
+    const e: Expense = { ...JSON.parse(JSON.stringify(old)), ...f, updatedAt: t };
+    const changed = old.amount !== f.amount || old.currency !== f.currency;
+    e.prices = changed ? withPrice({ ...old, from: f.from }, f.amount, f.currency, priceFrom) : JSON.parse(JSON.stringify(old.prices ?? []));
+    await put("gastos", e);
+    return e.id;
+  }
+  const e: Expense = { id: uuid(), createdAt: t, updatedAt: t, deleted: false, ...f, prices: [{ from: f.from, amount: f.amount, currency: f.currency }] };
+  await put("gastos", e);
+  return e.id;
+}
+
+export async function deleteExpense(id: string) {
+  const e = data.expenses?.find((x) => x.id === id);
+  if (!e) return;
+  const t = stamp();
+  for (const p of (data.payments ?? []).filter((p) => p.expenseId === id && !p.deleted)) await put("gastos_pagos", { ...JSON.parse(JSON.stringify(p)), deleted: true, updatedAt: t });
+  await put("gastos", { ...JSON.parse(JSON.stringify(e)), deleted: true, updatedAt: t });
+}
+
+/** Dar de baja (o volver a dar de alta con null): deja de contar después de `until`. */
+export async function endExpense(id: string, until: string | null) {
+  const e = data.expenses?.find((x) => x.id === id);
+  if (e) await put("gastos", { ...JSON.parse(JSON.stringify(e)), until, updatedAt: stamp() });
+}
+
+/** Marca lo que pasó con un gasto en un mes: pagado (con el monto real) o que no se pagó. */
+export async function setPayment(expenseId: string, month: string, status: PaymentStatus, amount: number, currency: Currency, note = "") {
+  const id = paymentId(expenseId, month);
+  const old = data.payments?.find((p) => p.id === id);
+  const t = stamp();
+  const p: Payment = { ...(old ? JSON.parse(JSON.stringify(old)) : {}), id, expenseId, month, status, amount, currency, at: t, note: note.trim(), updatedAt: t, deleted: false };
+  await put("gastos_pagos", p);
+}
+
+/** Vuelve a lo previsto (borra lo marcado en ese mes). */
+export async function clearPayment(expenseId: string, month: string) {
+  const old = data.payments?.find((p) => p.id === paymentId(expenseId, month) && !p.deleted);
+  if (old) await put("gastos_pagos", { ...JSON.parse(JSON.stringify(old)), deleted: true, updatedAt: stamp() });
 }
 
 export async function syncNow() {

@@ -58,6 +58,8 @@ export interface Goal {
   order?: number | null;
   /** % de los ahorros disponibles (después del fondo) para esta meta. Sin valor = todo lo de su cuenta. */
   percent?: number | null;
+  /** Notas libres de la meta. */
+  note?: string;
   [extra: string]: unknown;
 }
 
@@ -75,11 +77,74 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = { id: "app", emergencyPct: 0, floorPct: 50, updatedAt: 0, deleted: false };
 
+// ---- Gastos recurrentes (colecciones `gastos` y `gastos_pagos`; por ahora solo el escritorio las usa).
+export type ExpenseFreq = "MONTHLY" | "EVENTUAL" | "ONCE";
+
+/** Un precio que rige desde un mes: así el histórico no cambia cuando sube una suscripción. */
+export interface PricePoint {
+  /** "AAAA-MM". */
+  from: string;
+  amount: number;
+  currency: Currency;
+}
+
+export interface Expense {
+  id: string;
+  name: string;
+  /** Tipo (texto libre): «Servicios», «Suscripciones»… */
+  category: string;
+  /** El monto vigente (el último de `prices`). */
+  amount: number;
+  currency: Currency;
+  /** Monto aproximado (nafta, la tarjeta…): se muestra con «~». */
+  approx: boolean;
+  /** true = débito automático; false = se paga a mano. */
+  auto: boolean;
+  /** Tarjeta o cuenta con la que se paga. */
+  paidWith: string;
+  /** Día del mes como texto: "10", "18-20". */
+  day: string;
+  /** Mensual (todos los meses o algunos), eventual (algunos meses del año) o una sola vez. */
+  freq: ExpenseFreq;
+  /** Meses 1-12 en que se paga. Mensual sin meses = todos. */
+  months: number[];
+  /** Desde qué mes cuenta ("AAAA-MM"). */
+  from: string;
+  /** Hasta qué mes, incluido (null = sigue). */
+  until: string | null;
+  prices: PricePoint[];
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+  deleted: boolean;
+  [extra: string]: unknown;
+}
+
+export type PaymentStatus = "PAID" | "SKIPPED";
+
+/** Lo que pasó con un gasto en un mes (id = "<gasto>:<AAAA-MM>"). Sin registro, vale lo previsto. */
+export interface Payment {
+  id: string;
+  expenseId: string;
+  month: string;
+  status: PaymentStatus;
+  amount: number;
+  currency: Currency;
+  at: number;
+  note: string;
+  updatedAt: number;
+  deleted: boolean;
+  [extra: string]: unknown;
+}
+
 export interface Snapshot {
   accounts: Account[];
   movements: Movement[];
   goals: Goal[];
   settings: Settings[];
+  /** Pueden faltar en datos viejos. */
+  expenses?: Expense[];
+  payments?: Payment[];
 }
 
 /** Los ajustes vigentes (o los de fábrica si todavía no hay). */
