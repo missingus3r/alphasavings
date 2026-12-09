@@ -341,7 +341,7 @@ function Detail(props: { id: string }) {
               </Show>
               <div class="acc-lines"><YieldLines a={acc()} /></div>
             </div>
-            <Show when={acc().kind !== "SAVINGS"}>
+            <Show when={acc().kind !== "SAVINGS" && !c.isClosed(acc())}>
             <div class="detail-top">
               <Show when={acc().kind !== "SAVINGS"}>
                 <div><small>Capital</small><Both v={y().capital} cur={acc().currency} /></div>
@@ -355,15 +355,17 @@ function Detail(props: { id: string }) {
             </Show>
             <h4>Movimientos</h4>
             <Show when={hist().length} fallback={<p class="empty">Todavía no hay.</p>}>
-              <small class="muted">Tocá uno para corregir el monto o la nota.</small>
+              <small class="muted">{c.isClosed(acc()) ? "Cuenta cerrada: solo lectura." : "Tocá uno para corregir el monto o la nota."}</small>
               <div class="hist">
                 <For each={hist()}>
                   {(h) => {
                     const m = h.movement;
                     const fix = m.kind === "SET";
                     const sp = () => splits()[m.id];
+                    const ro = () => c.isClosed(acc());
+                    const edit = () => !ro() && open({ type: "editMovement", accountId: acc().id, movementId: m.id }, self);
                     return (
-                      <div class="hist-row" role="button" tabIndex={0} title="Corregir el monto o la nota" onClick={() => open({ type: "editMovement", accountId: acc().id, movementId: m.id }, self)} onKeyDown={(e) => e.key === "Enter" && open({ type: "editMovement", accountId: acc().id, movementId: m.id }, self)}>
+                      <div class="hist-row" classList={{ ro: ro() }} role={ro() ? undefined : "button"} tabIndex={ro() ? undefined : 0} title={ro() ? undefined : "Corregir el monto o la nota"} onClick={edit} onKeyDown={(e) => e.key === "Enter" && edit()}>
                         <i class="dot" classList={{ up: !fix && m.amount >= 0, down: !fix && m.amount < 0 }} />
                         <span class="hist-main">
                           <b class="num" classList={{ up: !fix && m.amount >= 0, down: !fix && m.amount < 0, muted: fix }}>
@@ -380,7 +382,9 @@ function Detail(props: { id: string }) {
                             <small class="accent-text">→ {money(sp()!.toGoals, "UYU")} a metas · {money(sp()!.toFund, "UYU")} al fondo</small>
                           </Show>
                         </span>
-                        <button type="button" class="btn tiny ghost" title="Borrar este movimiento" onClick={(e) => { e.stopPropagation(); open({ type: "confirm", text: `¿Borrar el movimiento de ${c.signedMoney(m.amount, acc().currency)}?`, ok: "Borrar", run: () => deleteMovement(m.id) }, self); }}>✕</button>
+                        <Show when={!ro()}>
+                          <button type="button" class="btn tiny ghost" title="Borrar este movimiento" onClick={(e) => { e.stopPropagation(); open({ type: "confirm", text: `¿Borrar el movimiento de ${c.signedMoney(m.amount, acc().currency)}?`, ok: "Borrar", run: () => deleteMovement(m.id) }, self); }}>✕</button>
+                        </Show>
                       </div>
                     );
                   }}

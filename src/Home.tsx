@@ -6,8 +6,8 @@ import * as c from "./calc";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL, SYMBOL } from "./model";
 import {
-  compact, config, data, goalsFolded, hidden, rate, sortedAccounts, sortedGoals, today, toast,
-  toggleCompact, toggleGoalsFolded, usd,
+  bankOpen, closedAccounts, closedOpen, compact, config, data, goalsFolded, hidden, rate, sortedAccounts, sortedGoals, today, toast,
+  toggleBank, toggleClosedOpen, toggleCompact, toggleGoalsFolded, usd,
 } from "./store";
 import { onColor } from "./themes";
 import { open } from "./ui";
@@ -234,6 +234,69 @@ function GoalRow(props: { g: Goal; priority: number; folded: boolean }) {
 
 const shortDate = (t: number) => new Date(t).toLocaleDateString("es-UY", { day: "numeric", month: "short" });
 
+/** ¿Plazo fijo vencido que todavía hay que resolver? */
+export const isExpired = (a: Account) => a.kind === "TERM" && c.expiredTerms(data, today()).some((x) => x.id === a.id);
+
+export function ExpiredButton(props: { a: Account }) {
+  return (
+    <button type="button" class="btn tiny expired-btn" onClick={(e) => { e.stopPropagation(); open({ type: "expired", id: props.a.id }); }}>
+      Vencido el {c.dateLabel(props.a.endDate)}: decidir
+    </button>
+  );
+}
+
+/** Saldo de un banco por moneda: «$ X · US$ Y» (solo las monedas que tiene). */
+export function bankTotal(accounts: Account[]): string {
+  const sum = (cur: Currency) => accounts.filter((a) => a.currency === cur).reduce((s, a) => s + c.value(a, data.movements, today()), 0);
+  const has = (cur: Currency) => accounts.some((a) => a.currency === cur);
+  return (["UYU", "USD"] as Currency[]).filter(has).map((cur) => money(sum(cur), cur)).join(" · ");
+}
+
+/** Cuentas cerradas, plegadas al final de «Cuentas». */
+export function ClosedSection() {
+  const list = createMemo(closedAccounts);
+  return (
+    <Show when={list().length}>
+      <div class="closed">
+        <button type="button" class="closed-head" aria-expanded={closedOpen()} onClick={toggleClosedOpen}>
+          <Icon d={closedOpen() ? PATHS.up : PATHS.down} />
+          <span>Cerradas ({list().length})</span>
+        </button>
+        <Show when={closedOpen()}>
+          <div class="closed-list">
+            <For each={list()}>
+              {(a) => (
+                <button type="button" class="closed-row" title="Ver el historial" onClick={() => open({ type: "detail", id: a.id })}>
+                  <b>{a.bank || "Cuenta"}</b>
+                  <CurrencyTag cur={a.currency} />
+                  <span class="muted">{KIND_LABEL[a.kind] ?? a.kind}</span>
+                  <span class="grow" />
+                  <small class="muted">Cerrada el {new Date(a.closedAt!).toLocaleDateString("es-UY")}</small>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
+/** Encabezado de un banco con varias cuentas: se toca para abrir o cerrar. */
+export function BankHead(props: { group: c.BankGroup; class?: string }) {
+  const expired = () => props.group.accounts.some(isExpired);
+  return (
+    <button type="button" class={`bank-head ${props.class ?? ""}`} aria-expanded={bankOpen(props.group.key)} onClick={() => toggleBank(props.group.key)}>
+      <Icon d={bankOpen(props.group.key) ? PATHS.up : PATHS.down} />
+      <b class="bank-name">{props.group.bank || "Sin banco"}</b>
+      <span class="muted">{props.group.accounts.length} cuentas</span>
+      <Show when={expired()}><span class="bank-warn">Vencido</span></Show>
+      <span class="grow" />
+      <b class="num bank-total">{bankTotal(props.group.accounts)}</b>
+    </button>
+  );
+}
+
 /** Debajo del valor: tipo, tasa, interés ganado y vencimiento (plazo fijo) o ganancia (inversión). Lo usa también el detalle. */
 export function YieldLines(props: { a: Account }) {
   const y = () => c.yieldOf(props.a, data.movements, today());
@@ -243,15 +306,24 @@ export function YieldLines(props: { a: Account }) {
     return d === null ? "" : d > 0 ? `en ${d} ${d === 1 ? "día" : "días"}` : "vencido";
   };
   return (
-    <Show when={props.a.kind !== "SAVINGS"}>
+    <>
+    <Show when={c.isClosed(props.a)}>
+      <small class="muted">{KIND_LABEL[props.a.kind]} cerrado el {new Date(props.a.closedAt!).toLocaleDateString("es-UY")}</small>
+    </Show>
+    <Show when={props.a.kind !== "SAVINGS" && !c.isClosed(props.a)}>
       <small class="muted">{KIND_LABEL[props.a.kind]} al {c.number(props.a.rate)} % anual{props.a.kind === "INVEST" ? (c.isCompound(props.a) ? ", compuesto" : ", simple") : ""}, capital {money(y().capital, cur())}</small>
       <Show when={props.a.kind === "TERM"} fallback={<span class="tag-est" title="Lo que habría rendido hasta hoy según la tasa: no es un ingreso">Ganancia estimada <b class="num">{signed(y().earned, cur())}</b></span>}>
-        <small class="up">Interés ganado {signed(y().earned, cur())}, al vencer {signed(y().atEnd ?? 0, cur())}</small>
-        <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
-          Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "(sin fecha)"}{left() ? `, ${left()}` : ""}
-        </small>
+        <span class="tag-est" title="El interés que generó hasta hoy, según la tasa: se suma al capital al extender o cerrar">Interés ganado <b class="num">{signed(y().earned, cur())}</b>, al vencer <b class="num">{signed(y().atEnd ?? 0, cur())}</b></span>
+        <Show when={isExpired(props.a)} fallback={
+          <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
+            Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "(sin fecha)"}{left() ? `, ${left()}` : ""}
+          </small>
+        }>
+          <ExpiredButton a={props.a} />
+        </Show>
       </Show>
     </Show>
+    </>
   );
 }
 
@@ -333,8 +405,22 @@ export function Home() {
           tools={<Show when={accounts().length}><IconBtn d={compact() ? PATHS.list : PATHS.grid} title={compact() ? "Mostrar el detalle de las cuentas" : "Mostrar solo los saldos"} onClick={toggleCompact} /></Show>}
         />
         <Show when={accounts().length} fallback={<p class="ledger-empty">Agregá tu primera caja de ahorro, plazo fijo o inversión: el banco o la billetera, el número y la moneda.</p>}>
-          <div class="rows" classList={{ "rows-compact": compact() }}><For each={accounts()}>{(a) => <AccountRow a={a} />}</For></div>
+          <div class="rows" classList={{ "rows-compact": compact() }}>
+            <For each={c.groupByBank(accounts())}>
+              {(g) => (
+                <Show when={g.accounts.length > 1} fallback={<AccountRow a={g.accounts[0]} />}>
+                  <div class="bank-group" classList={{ open: bankOpen(g.key) }}>
+                    <BankHead group={g} />
+                    <Show when={bankOpen(g.key)}>
+                      <div class="bank-children" classList={{ "rows-compact": compact() }}><For each={g.accounts}>{(a) => <AccountRow a={a} />}</For></div>
+                    </Show>
+                  </div>
+                </Show>
+              )}
+            </For>
+          </div>
         </Show>
+        <ClosedSection />
       </section>
     </div>
   );

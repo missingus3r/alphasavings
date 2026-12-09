@@ -22,11 +22,11 @@ export function balance(accountId: string, ms: Movement[]): number {
   return live(ms, accountId).reduce((s, m) => s + m.amount, 0);
 }
 
-/** El último ingreso o retiro: las correcciones (`SET`) y las transferencias no cuentan. */
+/** El último ingreso, retiro o transferencia: las correcciones (`SET`) no cuentan. */
 export function lastChange(accountId: string, ms: Movement[]): Change | null {
   const list = live(ms, accountId);
   let idx = list.length - 1;
-  while (idx >= 0 && (list[idx].kind === "SET" || list[idx].transferId)) idx--;
+  while (idx >= 0 && list[idx].kind === "SET") idx--;
   if (idx < 0) return null;
   const last = list[idx];
   const before = list.slice(0, idx).reduce((s, m) => s + m.amount, 0);

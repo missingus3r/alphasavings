@@ -238,9 +238,9 @@ describe("vencimientos, transferencias y bancos", () => {
     expect(c.isClosed(acc())).toBe(false);
   });
 
-  it("«Último» salta las transferencias", () => {
+  it("«Último» cuenta las transferencias (la caja que recibe el cierre no queda «sin movimientos»)", () => {
     const ms = [mv(500, 1, { id: "1", accountId: "a1" }), mv(-100, 2, { id: "2", accountId: "a1", transferId: "t" })];
-    expect(c.lastChange("a1", ms)!.movement.id).toBe("1");
+    expect(c.lastChange("a1", ms)!.movement.id).toBe("2");
   });
 
   it("plazos vencidos: solo vivos, sin cerrar, con fecha ≤ hoy y con plata", () => {

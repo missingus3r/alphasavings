@@ -26,12 +26,12 @@ select option { background: var(--surface2); }
 .up { color: var(--up); }
 /* Ganancia estimada de una inversión: etiqueta ámbar con borde punteado, para no confundirla con los ingresos (verde). */
 .tag-est {
-  align-self: flex-start; width: fit-content; display: inline-flex; align-items: baseline; gap: 6px;
+  align-self: flex-start; width: fit-content; display: inline-block;
   margin-top: 2px; padding: 2px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap;
   color: var(--text); background: color-mix(in srgb, #e0a526 18%, var(--surface));
   border: 1px dashed color-mix(in srgb, #e0a526 70%, var(--surface));
 }
-.tag-est b { font-weight: 700; }
+.tag-est b { font-weight: 700; margin-left: 2px; }
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text); font-size: 13px; }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }
 .check small { color: var(--dim); }
@@ -349,3 +349,33 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--text2); font-weight: 600;
 .expired-close { display: flex; flex-direction: column; gap: 8px; }
 .expired-to { margin: 0; }
 .link { background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; font-size: 13px; }
+
+/* Bancos agrupados */
+.bank-group { border-bottom: 1px solid var(--line); grid-column: 1 / -1; }
+.bank-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 10px; background: none; border: 0; text-align: left; border-radius: 0; }
+.bank-head:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.bank-head .bank-name { font-size: 16px; }
+.bank-head .bank-total { font-size: 20px; font-weight: 600; font-stretch: 75%; }
+.bank-warn { background: color-mix(in srgb, var(--down) 18%, var(--surface)); color: var(--text); border: 1px solid color-mix(in srgb, var(--down) 60%, var(--surface)); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+.bank-children { padding-left: 22px; border-left: 2px solid var(--line); margin: 0 0 10px 18px; }
+.bank-children .acct-row:last-child { border-bottom: 0; }
+.bank-children.rows-compact { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: 28px; }
+.card.bank-card { padding: 0; }
+.card.bank-card.open { grid-column: 1 / -1; padding-bottom: 14px; }
+.card.bank-card > .grid { padding: 0 14px; }
+.bank-head.in-card { padding: 16px; border-radius: var(--radius); }
+.expired-btn { align-self: flex-start; background: color-mix(in srgb, var(--down) 18%, var(--surface)); border: 1px solid color-mix(in srgb, var(--down) 60%, var(--surface)); color: var(--text); font-size: 12px; padding: 3px 10px; border-radius: 999px; margin-top: 2px; }
+.expired-btn:hover { background: color-mix(in srgb, var(--down) 30%, var(--surface)); }
+
+/* Cerradas */
+.closed { margin-top: 14px; }
+.closed-head { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 6px 4px; color: var(--text2); font-size: 14px; }
+.closed-head:hover { color: var(--text); }
+.closed-list { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.closed-row { display: flex; align-items: center; gap: 10px; padding: 10px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; border-radius: 0; opacity: 0.8; }
+.closed-row:hover { opacity: 1; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.hist-row.ro { cursor: default; }
+.card.bank-card:not(.open) .bank-head { flex-wrap: wrap; row-gap: 6px; }
+.card.bank-card:not(.open) .bank-head .grow { display: none; }
+.card.bank-card:not(.open) .bank-total { flex-basis: 100%; padding-left: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bank-head .bank-name { white-space: nowrap; }

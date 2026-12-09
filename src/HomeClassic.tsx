@@ -2,11 +2,11 @@
 // la moderna está en Home.tsx. Los ayudantes compartidos (montos, monedas, íconos) vienen de ahí.
 import { createMemo, For, type JSX, Show } from "solid-js";
 import * as c from "./calc";
-import { Both, copy, CurrencyTag, Icon, money, signed } from "./Home";
+import { BankHead, Both, ClosedSection, copy, CurrencyTag, ExpiredButton, Icon, isExpired, money, signed } from "./Home";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL } from "./model";
 import {
-  compact, config, data, emergencyFolded, goalsFolded, rate, sortedAccounts, sortedGoals, today,
+  bankOpen, compact, config, data, emergencyFolded, goalsFolded, rate, sortedAccounts, sortedGoals, today,
   toggleCompact, toggleEmergencyFolded, toggleGoalsFolded, usd,
 } from "./store";
 import { open } from "./ui";
@@ -171,15 +171,24 @@ function YieldLines(props: { a: Account }) {
     return d === null ? "" : d > 0 ? `en ${d} ${d === 1 ? "día" : "días"}` : "vencido";
   };
   return (
-    <Show when={props.a.kind !== "SAVINGS"}>
+    <>
+    <Show when={c.isClosed(props.a)}>
+      <small class="muted">{KIND_LABEL[props.a.kind]} cerrado el {new Date(props.a.closedAt!).toLocaleDateString("es-UY")}</small>
+    </Show>
+    <Show when={props.a.kind !== "SAVINGS" && !c.isClosed(props.a)}>
       <small class="muted">{KIND_LABEL[props.a.kind]} · {c.number(props.a.rate)} % anual{props.a.kind === "INVEST" ? (c.isCompound(props.a) ? " · compuesto" : " · simple") : ""} · capital {money(y().capital, cur())}</small>
       <Show when={props.a.kind === "TERM"} fallback={<span class="tag-est" title="Lo que habría rendido hasta hoy según la tasa: no es un ingreso">Ganancia estimada <b class="num">{signed(y().earned, cur())}</b></span>}>
-        <small class="up">Interés ganado {signed(y().earned, cur())} · al vencer {signed(y().atEnd ?? 0, cur())}</small>
-        <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
-          Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "sin fecha"}{left() ? ` (${left()})` : ""}
-        </small>
+        <span class="tag-est" title="El interés que generó hasta hoy, según la tasa: se suma al capital al extender o cerrar">Interés ganado <b class="num">{signed(y().earned, cur())}</b> · al vencer <b class="num">{signed(y().atEnd ?? 0, cur())}</b></span>
+        <Show when={isExpired(props.a)} fallback={
+          <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
+            Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "sin fecha"}{left() ? ` (${left()})` : ""}
+          </small>
+        }>
+          <ExpiredButton a={props.a} />
+        </Show>
       </Show>
     </Show>
+    </>
   );
 }
 
@@ -267,10 +276,25 @@ export function HomeClassic() {
           extra={<Show when={accounts().length}><IconBtn d={compact() ? PATHS.list : PATHS.grid} title={compact() ? "Expandir" : "Compacto"} onClick={toggleCompact} /></Show>}
         />
         <Show when={accounts().length} fallback={<p class="empty">Agregá tu primera caja de ahorro, plazo fijo o inversión: banco o billetera, número y moneda.</p>}>
-          <Show when={!compact()} fallback={<div class="grid mini-grid"><For each={accounts()}>{(a) => <MiniAccountCard a={a} />}</For></div>}>
-            <div class="grid"><For each={accounts()}>{(a) => <AccountCard a={a} />}</For></div>
-          </Show>
+          <div class="grid" classList={{ "mini-grid": compact() }}>
+            <For each={c.groupByBank(accounts())}>
+              {(g) => {
+                const one = (a: Account) => (compact() ? <MiniAccountCard a={a} /> : <AccountCard a={a} />);
+                return (
+                  <Show when={g.accounts.length > 1} fallback={one(g.accounts[0])}>
+                    <div class="card bank-card" classList={{ open: bankOpen(g.key) }}>
+                      <BankHead group={g} class="in-card" />
+                      <Show when={bankOpen(g.key)}>
+                        <div class="grid" classList={{ "mini-grid": compact() }}><For each={g.accounts}>{(a) => one(a)}</For></div>
+                      </Show>
+                    </div>
+                  </Show>
+                );
+              }}
+            </For>
+          </div>
         </Show>
+        <ClosedSection />
       </section>
     </div>
   );
