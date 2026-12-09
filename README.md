@@ -21,6 +21,7 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
 - **Plazo fijo vencido**: al abrir la app pregunta si **extenderlo** (el interés pasa al capital y sigue con fechas nuevas, la tasa se puede cambiar) o **cerrarlo** (la plata pasa a la caja de ahorro del mismo banco, o a la cuenta de la misma moneda que elijas, con una transferencia que no desacomoda el reparto). Los cerrados quedan en **Cerradas**, con su historial.
 - **Cuentas agrupadas por banco**: un banco con varias cuentas va en una tarjeta que se abre, con su saldo por moneda.
 - La **ganancia estimada** de las inversiones y el **interés ganado** de los plazos fijos van en una etiqueta ámbar, aparte de los ingresos en verde.
+- Cada cuenta con el **color de su tipo** de fondo: caja de ahorro azul, plazo fijo violeta, inversión rosa, con una leyenda arriba de la lista.
 - **17 temas** de colores planos (Claro, Papel, Arena, Menta, Cielo, Rosa, Limón, Oscuro, Grafito, Noche, Océano, Bosque, Lila, Vino, Atardecer, Alto contraste y Negro total), los mismos del celular. Las letras salen solas en negro o blanco según el contraste con el fondo, así siempre se leen. Las columnas se acomodan al ancho de la ventana.
 - **Funciona sin conexión**: todo se guarda primero en la PC y se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar.
 
