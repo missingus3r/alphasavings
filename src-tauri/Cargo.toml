@@ -1,6 +1,6 @@
 [package]
 name = "alphasavings"
-version = "0.3.1"
+version = "0.3.2"
 description = "AlphaSavings: ahorros, plazos fijos, inversiones y metas, sincronizado con el celular"
 edition = "2021"
 

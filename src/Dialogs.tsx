@@ -1,6 +1,6 @@
 import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import * as c from "./calc";
-import type { AccountKind, Currency, MovementKind } from "./model";
+import type { Account, AccountKind, Currency, MovementKind } from "./model";
 import { BANKS, KIND_LABEL } from "./model";
 import { Both, copy, CurrencyTag, Icon, money, other, signed, YieldLines } from "./Home";
 import {
@@ -555,6 +555,98 @@ function ReorderDialog(props: { what: "accounts" | "goals" }) {
   );
 }
 
+/**
+ * Ordenar cuentas ahora que van agrupadas: se ordenan los bancos y, dentro de cada banco con varias cuentas,
+ * sus cuentas (sin sacarlas del banco). Se guarda banco por banco (`flatOrder`).
+ */
+function BankReorderDialog() {
+  const UP = "M7.41,15.41L12,10.83l4.59,4.58L18,14l-6,-6 -6,6z";
+  const DOWN = "M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6 1.41,-1.41z";
+  const label = (a: Account) => `${KIND_LABEL[a.kind]} · ${a.currency}${a.number ? ` · ${a.number}` : ""}`;
+  // Cada banco con su lista en una señal propia: al mover una cuenta no se rearma el resto (ni se corta el arrastre).
+  const [banks, setBanks] = createSignal(
+    c.groupByBank(sortedAccounts()).map((g) => {
+      const [items, setItems] = createSignal<[string, string][]>(g.accounts.map((a) => [a.id, label(a)]));
+      return { key: g.key, bank: g.bank || "Sin banco", first: g.accounts[0], items, setItems };
+    }),
+  );
+  type Drag = { level: "bank"; key: string } | { level: "acct"; key: string; id: string };
+  const [drag, setDrag] = createSignal<Drag | null>(null);
+  const moveBank = (from: number, to: number) => setBanks(c.moveIn(banks(), from, to));
+  const done = async () => {
+    await reorderAccounts(c.flatOrder(banks().map((b) => b.items().map(([id]) => id))));
+    close();
+  };
+  const start = (e: DragEvent, d: Drag) => {
+    e.stopPropagation();
+    setDrag(d);
+    e.dataTransfer?.setData("text/plain", d.key);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+  };
+  return (
+    <Modal
+      title="Ordenar cuentas"
+      foot={<><button type="button" class="btn" onClick={close}>Cancelar</button><button type="button" class="btn primary" onClick={done}>Listo</button></>}
+    >
+      <small class="muted">Ordená los bancos y, dentro de cada uno, sus cuentas. Arrastrá desde la manija ≡, o usá las flechas.</small>
+      <div class="reorder">
+        <For each={banks()}>
+          {(b, i) => {
+            const many = () => b.items().length > 1;
+            return (
+              <div class="reorder-bank" classList={{ dragging: drag()?.level === "bank" && drag()?.key === b.key }}>
+                <div
+                  class="reorder-row"
+                  draggable={true}
+                  onDragStart={(e) => start(e, { level: "bank", key: b.key })}
+                  onDragEnter={(e) => { e.preventDefault(); const d = drag(); if (d?.level === "bank") moveBank(banks().findIndex((x) => x.key === d.key), i()); }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => e.preventDefault()}
+                  onDragEnd={() => setDrag(null)}
+                >
+                  <span class="handle" aria-hidden="true">≡</span>
+                  <span class="grow ellipsis"><b>{b.bank}</b> <span class="muted">{many() ? `· ${b.items().length} cuentas` : `· ${b.items()[0][1]}`}</span></span>
+                  <button type="button" class="icon-btn" title="Subir el banco" disabled={i() === 0} onClick={() => moveBank(i(), i() - 1)}><Icon d={UP} /></button>
+                  <button type="button" class="icon-btn" title="Bajar el banco" disabled={i() === banks().length - 1} onClick={() => moveBank(i(), i() + 1)}><Icon d={DOWN} /></button>
+                </div>
+                <Show when={many()}>
+                  <div class="reorder-sub">
+                    <For each={b.items()}>
+                      {([id, text], j) => (
+                        <div
+                          class="reorder-row"
+                          classList={{ dragging: drag()?.level === "acct" && (drag() as { id?: string }).id === id }}
+                          draggable={true}
+                          onDragStart={(e) => start(e, { level: "acct", key: b.key, id })}
+                          onDragEnter={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const d = drag();
+                            // Una cuenta solo se mueve dentro de su banco.
+                            if (d?.level === "acct" && d.key === b.key) b.setItems(c.moveIn(b.items(), b.items().findIndex(([x]) => x === d.id), j()));
+                          }}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => e.preventDefault()}
+                          onDragEnd={() => setDrag(null)}
+                        >
+                          <span class="handle" aria-hidden="true">≡</span>
+                          <span class="grow ellipsis">{text}</span>
+                          <button type="button" class="icon-btn" title="Subir" disabled={j() === 0} onClick={() => b.setItems(c.moveIn(b.items(), j(), j() - 1))}><Icon d={UP} /></button>
+                          <button type="button" class="icon-btn" title="Bajar" disabled={j() === b.items().length - 1} onClick={() => b.setItems(c.moveIn(b.items(), j(), j() + 1))}><Icon d={DOWN} /></button>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            );
+          }}
+        </For>
+      </div>
+    </Modal>
+  );
+}
+
 function Confirm(props: { text: string; ok: string; run: () => void | Promise<void> }) {
   return (
     <Modal
@@ -578,7 +670,7 @@ export function Dialogs() {
           <Match when={d.type === "goal" && d}>{(x) => <GoalDialog id={x().id} />}</Match>
           <Match when={d.type === "emergency"}><EmergencyDialog /></Match>
           <Match when={d.type === "expired" && d}>{(x) => <ExpiredDialog id={x().id} />}</Match>
-          <Match when={d.type === "reorder" && d}>{(x) => <ReorderDialog what={x().what} />}</Match>
+          <Match when={d.type === "reorder" && d}>{(x) => (x().what === "accounts" ? <BankReorderDialog /> : <ReorderDialog what="goals" />)}</Match>
           <Match when={d.type === "confirm" && d}>{(x) => <Confirm text={x().text} ok={x().ok} run={x().run} />}</Match>
         </Switch>
       )}

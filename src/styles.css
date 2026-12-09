@@ -392,3 +392,9 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--text2); font-weight: 600;
 .kind-legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 13px; color: var(--text2); }
 .kind-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .kind-legend i { width: 12px; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--kind) 35%, transparent); box-shadow: inset 3px 0 0 var(--kind); }
+
+/* Ordenar cuentas por banco: las cuentas de un banco van corridas, debajo de su banco. */
+.reorder-bank { display: flex; flex-direction: column; gap: 6px; }
+.reorder-bank.dragging > .reorder-row { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.reorder-bank.dragging > .reorder-row .muted, .reorder-bank.dragging > .reorder-row .icon-btn { color: var(--on-accent); }
+.reorder-sub { display: flex; flex-direction: column; gap: 6px; margin-left: 26px; padding-left: 10px; border-left: 2px solid var(--line); }

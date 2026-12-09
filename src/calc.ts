@@ -121,6 +121,17 @@ export function retargetGoals(goals: Goal[], fromId: string, toId: string): Goal
   return goals.filter((g) => !g.deleted && g.accountId === fromId).map((g) => ({ ...g, accountId: toId }));
 }
 
+/** Una copia de la lista con el elemento `from` movido a `to` (fuera de rango: igual que antes). */
+export function moveIn<T>(list: T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list;
+  const l = [...list];
+  l.splice(to, 0, l.splice(from, 1)[0]);
+  return l;
+}
+
+/** El orden a guardar al ordenar por bancos: banco por banco, cada uno con sus cuentas en el orden elegido. */
+export const flatOrder = (banks: string[][]): string[] => banks.flat();
+
 /** Nombre de banco comparable: sin espacios de más ni mayúsculas. */
 export const bankKey = (bank: string) => bank.trim().replace(/\s+/g, " ").toLowerCase();
 

@@ -329,6 +329,17 @@ describe("vencimientos, transferencias y bancos", () => {
     expect(c.canEditMovement(mv(1, 1), acc({ closedAt: 5 }))).toBe(false);
   });
 
+  it("ordenar por bancos: mover dentro de una lista y guardar banco por banco", () => {
+    expect(c.moveIn(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
+    expect(c.moveIn(["a", "b"], 0, 5)).toEqual(["a", "b"]);
+    const accs = [acc({ id: "1", bank: "BROU" }), acc({ id: "2", bank: "Itaú" }), acc({ id: "3", bank: "brou " }), acc({ id: "4", bank: "Itaú" })];
+    const chosen = [["4", "2"], ["3", "1"]]; // Itaú primero; en BROU, la 3 antes que la 1
+    const flat = c.flatOrder(chosen);
+    expect(flat).toEqual(["4", "2", "3", "1"]);
+    const reordered = accs.map((a) => ({ ...a, order: flat.indexOf(a.id) }));
+    expect(c.groupByBank(c.byOrder(reordered)).map((g) => g.accounts.map((a) => a.id))).toEqual(chosen);
+  });
+
   describe("lo que se graba al resolver un plazo (todo junto)", () => {
     const term = acc({ id: "t", bank: "Itaú ", kind: "TERM", rate: 10, startDate: "2026-01-01", endDate: "2026-07-01" });
     const caja = acc({ id: "c", bank: "BROU" });
