@@ -308,4 +308,64 @@ describe("vencimientos, transferencias y bancos", () => {
     const moved = c.retargetGoals(goals, "t", "caja");
     expect(moved.map((g) => [g.id, g.accountId])).toEqual([["g1", "caja"]]);
   });
+
+  it("extender tarde: el vencimiento propuesto cae después de hoy (se suman plazos enteros)", () => {
+    const term = acc({ id: "t", kind: "TERM", rate: 10, startDate: "2026-01-01", endDate: "2026-01-31" });
+    const p = c.extendPlan(term, [mv(1000, 1, { accountId: "t" })], "2026-04-15");
+    expect(p.start).toBe("2026-01-31");
+    expect(p.days).toBe(30);
+    expect(p.end).toBe("2026-05-01");
+    expect(c.extendPlan(term, [], "2026-05-01").end).toBe("2026-05-31");
+  });
+
+  it("extender sin fecha de inicio: el plazo se cuenta desde que se creó la cuenta", () => {
+    const term = acc({ id: "t", kind: "TERM", rate: 10, startDate: null, endDate: "2026-07-01" });
+    expect(c.extendPlan(term, [], T).days).toBe(181);
+  });
+
+  it("los movimientos de una transferencia o de una cuenta cerrada no se editan", () => {
+    expect(c.canEditMovement(mv(1, 1), acc())).toBe(true);
+    expect(c.canEditMovement(mv(1, 1, { transferId: "x" }), acc())).toBe(false);
+    expect(c.canEditMovement(mv(1, 1), acc({ closedAt: 5 }))).toBe(false);
+  });
+
+  describe("lo que se graba al resolver un plazo (todo junto)", () => {
+    const term = acc({ id: "t", bank: "Itaú ", kind: "TERM", rate: 10, startDate: "2026-01-01", endDate: "2026-07-01" });
+    const caja = acc({ id: "c", bank: "BROU" });
+    const base: Snapshot = { accounts: [term, caja], movements: [mv(100_000, 1, { accountId: "t" })], goals: [goal({ id: "g1", accountId: "t" })], settings: [] };
+    const ids = () => { let i = 0; return () => `n${++i}`; };
+    const interest = Math.round(((100_000 * 0.1 * 181) / 365) * 100) / 100;
+
+    it("extender: el interés como corrección y las fechas nuevas", () => {
+      const r = c.resolveWrites(base, "t", "2026-07-01", T, { type: "extend", rate: 12, end: "2027-01-01" }, ids(), 99);
+      if (!("writes" in r)) throw new Error(r.error);
+      expect(r.writes.map((w) => w.coll)).toEqual(["movimientos", "cuentas"]);
+      expect(r.writes[0].item).toMatchObject({ id: "n1", accountId: "t", kind: "SET", amount: interest, note: "Interés del plazo fijo (venció el 01/07/2026)" });
+      expect(r.writes[1].item).toMatchObject({ id: "t", startDate: "2026-07-01", endDate: "2027-01-01", rate: 12, updatedAt: 99 });
+    });
+
+    it("cerrar a una caja: interés, transferencia de ida y vuelta, metas y cerrada", () => {
+      const r = c.resolveWrites(base, "t", "2026-07-01", T, { type: "close", target: "c" }, ids(), 99);
+      if (!("writes" in r)) throw new Error(r.error);
+      const [set, out, inn, g, t] = r.writes.map((w) => w.item as any);
+      expect(r.writes.map((w) => w.coll)).toEqual(["movimientos", "movimientos", "movimientos", "metas", "cuentas"]);
+      expect(set).toMatchObject({ kind: "SET", amount: interest });
+      expect(out).toMatchObject({ accountId: "t", kind: "OUT", amount: -(100_000 + interest), note: "Cierre del plazo fijo Itaú", transferId: "n2" });
+      expect(inn).toMatchObject({ accountId: "c", kind: "IN", amount: 100_000 + interest, note: "Desde el plazo fijo Itaú", transferId: "n2" });
+      expect(g).toMatchObject({ id: "g1", accountId: "c", updatedAt: 99 });
+      expect(t).toMatchObject({ id: "t", closedAt: 99 });
+    });
+
+    it("cerrar a una caja nueva: la caja va primero, en el mismo banco y moneda", () => {
+      const r = c.resolveWrites(base, "t", "2026-07-01", T, { type: "close", target: "new" }, ids(), 99);
+      if (!("writes" in r)) throw new Error(r.error);
+      expect(r.writes[0]).toMatchObject({ coll: "cuentas", item: { id: "n1", bank: "Itaú", currency: "UYU", kind: "SAVINGS", createdAt: 99 } });
+      expect(r.writes.find((w) => w.coll === "movimientos" && (w.item as Movement).kind === "IN")?.item).toMatchObject({ accountId: "n1" });
+    });
+
+    it("no graba nada si ya se resolvió o si el destino no sirve", () => {
+      expect(c.resolveWrites(base, "t", "2026-01-01", T, { type: "close", target: "c" }, ids(), 99)).toEqual({ error: "resolved" });
+      expect(c.resolveWrites(base, "t", "2026-07-01", T, { type: "close", target: "t" }, ids(), 99)).toEqual({ error: "target" });
+    });
+  });
 });

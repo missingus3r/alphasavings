@@ -1,7 +1,7 @@
 // Pantalla Ahorros del escritorio. Identidad propia (no copia al celular): una libreta contable.
 // Lo memorable es la franja: todo lo ahorrado en una banda que muestra qué parte es fondo de
 // emergencia, qué parte le toca a cada meta y qué queda libre. El resto son filas alineadas.
-import { createMemo, For, type JSX, Show } from "solid-js";
+import { createMemo, createRoot, For, type JSX, Show } from "solid-js";
 import * as c from "./calc";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL, SYMBOL } from "./model";
@@ -235,7 +235,9 @@ function GoalRow(props: { g: Goal; priority: number; folded: boolean }) {
 const shortDate = (t: number) => new Date(t).toLocaleDateString("es-UY", { day: "numeric", month: "short" });
 
 /** ¿Plazo fijo vencido que todavía hay que resolver? */
-export const isExpired = (a: Account) => a.kind === "TERM" && c.expiredTerms(data, today()).some((x) => x.id === a.id);
+// Los vencidos se calculan una vez por cambio de datos (no por cada fila de la lista).
+const expiredIds = createRoot(() => createMemo(() => new Set(c.expiredTerms(data, today()).map((a) => a.id))));
+export const isExpired = (a: Account) => a.kind === "TERM" && expiredIds().has(a.id);
 
 export function ExpiredButton(props: { a: Account }) {
   return (

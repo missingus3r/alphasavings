@@ -18,6 +18,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::load,
             commands::put,
+            commands::put_many,
             commands::sync_now,
             commands::sync_status,
             commands::usd_rate,

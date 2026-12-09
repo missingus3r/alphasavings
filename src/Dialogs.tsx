@@ -317,9 +317,6 @@ function Detail(props: { id: string }) {
                 <Show when={!c.isClosed(acc())} fallback={<><span class="grow" /><span class="muted">Cerrada el {new Date(acc().closedAt!).toLocaleDateString("es-UY")}</span></>}>
                 <button type="button" class="btn" onClick={() => open({ type: "account", id: acc().id }, self)}>Editar cuenta</button>
                 <span class="grow" />
-                <Show when={c.expiredTerms(data, today()).some((x) => x.id === acc().id)}>
-                  <button type="button" class="btn fill-accent" onClick={() => open({ type: "expired", id: acc().id }, self)}>Vencido: decidir</button>
-                </Show>
                 <button type="button" class="btn fill-accent" onClick={() => open({ type: "movement", accountId: acc().id, kind: "SET" }, self)}>Corregir</button>
                 <button type="button" class="btn fill-down" onClick={() => open({ type: "movement", accountId: acc().id, kind: "OUT" }, self)}>− Sacar</button>
                 <button type="button" class="btn fill-up" onClick={() => open({ type: "movement", accountId: acc().id, kind: "IN" }, self)}>+ Ingresar</button>
@@ -362,10 +359,11 @@ function Detail(props: { id: string }) {
                     const m = h.movement;
                     const fix = m.kind === "SET";
                     const sp = () => splits()[m.id];
-                    const ro = () => c.isClosed(acc());
+                    // Transferencias y cuentas cerradas: solo lectura (el otro lado quedaría descuadrado).
+                    const ro = () => !c.canEditMovement(m, acc());
                     const edit = () => !ro() && open({ type: "editMovement", accountId: acc().id, movementId: m.id }, self);
                     return (
-                      <div class="hist-row" classList={{ ro: ro() }} role={ro() ? undefined : "button"} tabIndex={ro() ? undefined : 0} title={ro() ? undefined : "Corregir el monto o la nota"} onClick={edit} onKeyDown={(e) => e.key === "Enter" && edit()}>
+                      <div class="hist-row" classList={{ ro: ro() }} role={ro() ? undefined : "button"} tabIndex={ro() ? undefined : 0} title={ro() ? (m.transferId ? "Transferencia: no se cambia" : undefined) : "Corregir el monto o la nota"} onClick={edit} onKeyDown={(e) => e.key === "Enter" && edit()}>
                         <i class="dot" classList={{ up: !fix && m.amount >= 0, down: !fix && m.amount < 0 }} />
                         <span class="hist-main">
                           <b class="num" classList={{ up: !fix && m.amount >= 0, down: !fix && m.amount < 0, muted: fix }}>

@@ -144,11 +144,69 @@ export function groupByBank(accounts: Account[]): BankGroup[] {
 }
 
 /** Extender un plazo vencido: arranca el día que venció, con el mismo plazo, sumando el interés que generó. */
-export function extendPlan(a: Account, ms: Movement[], _today: string): { interest: number; start: string; end: string; days: number } {
-  const start = a.endDate ?? _today;
-  const days = Math.max(1, (dayOf(a.endDate) ?? 0) - (dayOf(a.startDate) ?? dayOf(a.endDate) ?? 0));
-  const end = new Date(Date.parse(`${start}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+// Si se resuelve tarde, el vencimiento propuesto salta de a plazos enteros hasta quedar después de hoy
+// (si no, al extender volvería a estar vencido y preguntaría de nuevo).
+export function extendPlan(a: Account, ms: Movement[], today: string): { interest: number; start: string; end: string; days: number } {
+  const start = a.endDate ?? today;
+  const s = dayOf(start)!;
+  // Sin fecha de inicio el plazo se cuenta desde que se creó la cuenta, igual que el interés (yieldOf).
+  const from = dayOf(a.startDate) ?? dayOf(isoOf(new Date(a.createdAt || Date.now()))) ?? s;
+  const days = Math.max(1, s - from);
+  const now = dayOf(today) ?? s;
+  let e = s + days;
+  if (e <= now) e += Math.ceil((now - e + 1) / days) * days;
+  const end = new Date(e * DAY).toISOString().slice(0, 10);
   return { interest: yieldOf(a, ms, start).earned, start, end, days };
+}
+
+/** Los movimientos de una transferencia (el otro lado quedaría descuadrado) o de una cuenta cerrada no se tocan. */
+export const canEditMovement = (m: Movement, a: Account) => !m.transferId && !isClosed(a);
+
+export type Write = { coll: "cuentas"; item: Account } | { coll: "movimientos"; item: Movement } | { coll: "metas"; item: Goal };
+export type ResolveAction = { type: "extend"; rate: number; end: string } | { type: "close"; target: string | "new" };
+
+const plain = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Todo lo que se graba al extender o cerrar un plazo vencido, para guardarlo de una sola vez.
+ * Error «resolved» si ya no está vencido como lo mostró el diálogo; «target» si el destino no sirve.
+ */
+export function resolveWrites(
+  snap: Snapshot, id: string, expectedEnd: string, today: string, action: ResolveAction, newId: () => string, now: number,
+): { writes: Write[] } | { error: "resolved" | "target" } {
+  if (!canResolve(snap, id, expectedEnd, today)) return { error: "resolved" };
+  const a = snap.accounts.find((x) => x.id === id)!;
+  const bank = a.bank.trim();
+  const writes: Write[] = [];
+  let to = "";
+  if (action.type === "close") {
+    if (action.target === "new") {
+      to = newId();
+      writes.push({ coll: "cuentas", item: { id: to, bank, number: "", currency: a.currency, kind: "SAVINGS", rate: 0, startDate: null, endDate: null, createdAt: now, updatedAt: now, deleted: false } });
+    } else {
+      if (!closeTargets(snap, a).options.some((x) => x.id === action.target)) return { error: "target" };
+      to = action.target;
+    }
+  }
+  // El interés pasa a ser capital: una corrección (no es plata nueva, ya contaba en el total).
+  const interest = cents(extendPlan(a, snap.movements, today).interest);
+  if (interest > 0.005) {
+    writes.push({ coll: "movimientos", item: { id: newId(), accountId: a.id, amount: interest, kind: "SET", at: now, note: `Interés del plazo fijo (venció el ${dateLabel(a.endDate)})`, updatedAt: now, deleted: false } });
+  }
+  if (action.type === "extend") {
+    writes.push({ coll: "cuentas", item: { ...plain(a), startDate: a.endDate, endDate: action.end, rate: action.rate, updatedAt: now } });
+    return { writes };
+  }
+  const amount = cents(balance(a.id, snap.movements) + (interest > 0.005 ? interest : 0));
+  if (amount > 0.005) {
+    const transferId = newId();
+    writes.push({ coll: "movimientos", item: { id: newId(), accountId: a.id, amount: -amount, kind: "OUT", at: now, note: `Cierre del plazo fijo ${bank}`, updatedAt: now, deleted: false, transferId } });
+    writes.push({ coll: "movimientos", item: { id: newId(), accountId: to, amount, kind: "IN", at: now, note: `Desde el plazo fijo ${bank}`, updatedAt: now, deleted: false, transferId } });
+  }
+  for (const g of retargetGoals(snap.goals, a.id, to)) writes.push({ coll: "metas", item: { ...plain(g), updatedAt: now } });
+  writes.push({ coll: "cuentas", item: { ...plain(a), closedAt: now, updatedAt: now } });
+  return { writes };
 }
 
 /** A dónde puede ir la plata al cerrar un plazo: misma moneda; la caja del mismo banco va primero. */

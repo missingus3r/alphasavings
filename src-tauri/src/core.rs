@@ -6,7 +6,7 @@ use crate::config::{self, AppConfig, Source};
 use crate::db;
 use crate::model::{self, Snapshot, COLL_ACCOUNTS, COLL_GOALS, COLL_MOVEMENTS, COLL_SETTINGS};
 use mongodb::Database;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -44,6 +44,24 @@ pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// Una edición: colección e ítem (como lo manda la interfaz).
+#[derive(Deserialize, Debug)]
+pub struct PutItem {
+    pub coll: String,
+    pub item: serde_json::Value,
+}
+
+fn apply(data: &mut Snapshot, coll: &str, item: serde_json::Value) -> Result<(), String> {
+    match coll {
+        COLL_ACCOUNTS => model::upsert(&mut data.accounts, serde_json::from_value(item).map_err(|e| e.to_string())?),
+        COLL_MOVEMENTS => model::upsert(&mut data.movements, serde_json::from_value(item).map_err(|e| e.to_string())?),
+        COLL_GOALS => model::upsert(&mut data.goals, serde_json::from_value(item).map_err(|e| e.to_string())?),
+        COLL_SETTINGS => model::upsert(&mut data.settings, serde_json::from_value(item).map_err(|e| e.to_string())?),
+        other => return Err(format!("colección desconocida: {other}")),
+    }
+    Ok(())
+}
+
 impl Core {
     pub fn new(dir: PathBuf, dashboard_path: Option<PathBuf>) -> Self {
         let data_path = dir.join("ahorros.json");
@@ -75,15 +93,19 @@ impl Core {
 
     /// Una edición local: reemplaza o agrega por id en la colección que corresponda.
     pub fn put(&self, coll: &str, item: serde_json::Value) -> Result<Snapshot, String> {
+        self.put_many(vec![PutItem { coll: coll.to_string(), item }])
+    }
+
+    /// Varias ediciones juntas (por ejemplo cerrar un plazo fijo): se guardan todas o ninguna,
+    /// con una sola escritura del archivo.
+    pub fn put_many(&self, items: Vec<PutItem>) -> Result<Snapshot, String> {
         let mut data = self.data.lock().unwrap();
-        match coll {
-            COLL_ACCOUNTS => model::upsert(&mut data.accounts, serde_json::from_value(item).map_err(|e| e.to_string())?),
-            COLL_MOVEMENTS => model::upsert(&mut data.movements, serde_json::from_value(item).map_err(|e| e.to_string())?),
-            COLL_GOALS => model::upsert(&mut data.goals, serde_json::from_value(item).map_err(|e| e.to_string())?),
-            COLL_SETTINGS => model::upsert(&mut data.settings, serde_json::from_value(item).map_err(|e| e.to_string())?),
-            other => return Err(format!("colección desconocida: {other}")),
+        let mut next = data.clone();
+        for it in items {
+            apply(&mut next, &it.coll, it.item)?;
         }
-        self.write(&data)?;
+        self.write(&next)?;
+        *data = next;
         self.edits.fetch_add(1, Ordering::SeqCst);
         Ok(data.clone())
     }
@@ -169,5 +191,39 @@ impl Core {
                 (self.set_status(SyncStatus { state: "failed".into(), at: now_ms(), reason: Some(e) }), None)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn core() -> (Core, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("alphasavings-test-{}-{}", std::process::id(), now_ms()));
+        (Core::new(dir.clone(), None), dir)
+    }
+
+    #[test]
+    fn put_many_saves_all_or_nothing() {
+        let (c, dir) = core();
+        let ok = vec![
+            PutItem { coll: COLL_ACCOUNTS.into(), item: json!({ "id": "caja", "bank": "BROU" }) },
+            PutItem { coll: COLL_MOVEMENTS.into(), item: json!({ "id": "m1", "accountId": "caja", "amount": 10.0, "kind": "IN", "at": 1, "transferId": "x" }) },
+        ];
+        let bad = vec![
+            PutItem { coll: COLL_ACCOUNTS.into(), item: json!({ "id": "otra" }) },
+            PutItem { coll: "nada".into(), item: json!({ "id": "y" }) },
+        ];
+        assert!(c.put_many(bad).is_err());
+        assert!(c.snapshot().accounts.is_empty(), "un error no deja la mitad guardada");
+        assert!(!dir.join("ahorros.json").exists());
+        let s = c.put_many(ok).unwrap();
+        assert_eq!(s.accounts.len(), 1);
+        assert_eq!(s.movements.len(), 1);
+        // Quedó en el disco: otra instancia lo lee igual.
+        let again = Core::new(dir.clone(), None).snapshot();
+        assert_eq!(again.movements.len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

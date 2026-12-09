@@ -31,6 +31,19 @@ pub fn load(core: State<'_, CoreState>) -> Snapshot {
 #[tauri::command]
 pub fn put(app: AppHandle, core: State<'_, CoreState>, coll: String, item: serde_json::Value) -> Result<Snapshot, String> {
     let s = core.put(&coll, item)?;
+    schedule_sync(app, &core);
+    Ok(s)
+}
+
+/// Varias ediciones juntas, todas o ninguna (cerrar o extender un plazo fijo).
+#[tauri::command]
+pub fn put_many(app: AppHandle, core: State<'_, CoreState>, items: Vec<crate::core::PutItem>) -> Result<Snapshot, String> {
+    let s = core.put_many(items)?;
+    schedule_sync(app, &core);
+    Ok(s)
+}
+
+fn schedule_sync(app: AppHandle, core: &State<'_, CoreState>) {
     let core = core.inner().clone();
     let mark = core.edits.load(std::sync::atomic::Ordering::SeqCst);
     tauri::async_runtime::spawn(async move {
@@ -39,7 +52,6 @@ pub fn put(app: AppHandle, core: State<'_, CoreState>, coll: String, item: serde
             run_sync(&app, &core).await;
         }
     });
-    Ok(s)
 }
 
 #[tauri::command]
