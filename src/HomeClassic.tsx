@@ -2,7 +2,7 @@
 // la moderna está en Home.tsx. Los ayudantes compartidos (montos, monedas, íconos) vienen de ahí.
 import { createMemo, For, type JSX, Show } from "solid-js";
 import * as c from "./calc";
-import { BankHead, Both, ClosedSection, copy, CurrencyTag, ExpiredButton, Icon, isExpired, money, signed } from "./Home";
+import { BankHead, Both, ClosedSection, copy, CurrencyTag, ExpiredButton, Icon, isExpired, KindLegend, money, signed } from "./Home";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL } from "./model";
 import {
@@ -196,7 +196,7 @@ function AccountCard(props: { a: Account }) {
   const y = () => c.yieldOf(props.a, data.movements, today());
   const last = () => c.lastChange(props.a.id, data.movements);
   return (
-    <article class="card account" onClick={() => open({ type: "detail", id: props.a.id })} title="Tocá para ver el historial">
+    <article class={`card account kind-${props.a.kind}`} onClick={() => open({ type: "detail", id: props.a.id })} title="Tocá para ver el historial">
       <header>
         <b class="grow ellipsis">{props.a.bank || "Cuenta"}</b>
         <Show when={props.a.kind !== "SAVINGS"}><span class="badge">{props.a.kind === "TERM" ? "PF" : "INV"}</span></Show>
@@ -231,7 +231,7 @@ function AccountCard(props: { a: Account }) {
 /** Compacto: solo banco y saldo; se toca para ver el detalle. */
 function MiniAccountCard(props: { a: Account }) {
   return (
-    <button type="button" class="card mini" onClick={() => open({ type: "detail", id: props.a.id })}>
+    <button type="button" class={`card mini kind-${props.a.kind}`} onClick={() => open({ type: "detail", id: props.a.id })}>
       <span class="row">
         <b class="grow ellipsis">{props.a.bank || "Cuenta"}</b>
         <CurrencyTag cur={props.a.currency} />
@@ -276,6 +276,7 @@ export function HomeClassic() {
           extra={<Show when={accounts().length}><IconBtn d={compact() ? PATHS.list : PATHS.grid} title={compact() ? "Expandir" : "Compacto"} onClick={toggleCompact} /></Show>}
         />
         <Show when={accounts().length} fallback={<p class="empty">Agregá tu primera caja de ahorro, plazo fijo o inversión: banco o billetera, número y moneda.</p>}>
+          <KindLegend accounts={accounts()} />
           <div class="grid" classList={{ "mini-grid": compact() }}>
             <For each={c.groupByBank(accounts())}>
               {(g) => {

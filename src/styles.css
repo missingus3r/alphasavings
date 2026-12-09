@@ -379,3 +379,16 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--text2); font-weight: 600;
 .card.bank-card:not(.open) .bank-head .grow { display: none; }
 .card.bank-card:not(.open) .bank-total { flex-basis: 100%; padding-left: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bank-head .bank-name { white-space: nowrap; }
+
+/* Cada tipo de cuenta con su color: un tinte suave de fondo en todo el renglón (o la tarjeta) y una raya a la
+   izquierda. Azul = caja de ahorro, violeta = plazo fijo, rosa = inversión (el verde, el rojo y el ámbar ya
+   quieren decir ingreso, retiro y ganancia). */
+.kind-SAVINGS { --kind: #3b82f6; }
+.kind-TERM { --kind: #a855f7; }
+.kind-INVEST { --kind: #ec4899; }
+.acct-row[class*="kind-"] { background: color-mix(in srgb, var(--kind) 16%, transparent); box-shadow: inset 4px 0 0 var(--kind); border-radius: 6px; margin-bottom: 4px; }
+.acct-row[class*="kind-"]:hover { background: color-mix(in srgb, var(--kind) 26%, transparent); }
+.card.account[class*="kind-"], .card.mini[class*="kind-"] { background: color-mix(in srgb, var(--kind) 16%, var(--surface)); box-shadow: inset 4px 0 0 var(--kind); }
+.kind-legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 13px; color: var(--text2); }
+.kind-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.kind-legend i { width: 12px; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--kind) 35%, transparent); box-shadow: inset 3px 0 0 var(--kind); }

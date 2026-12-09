@@ -237,6 +237,18 @@ const shortDate = (t: number) => new Date(t).toLocaleDateString("es-UY", { day: 
 /** ¿Plazo fijo vencido que todavía hay que resolver? */
 // Los vencidos se calculan una vez por cambio de datos (no por cada fila de la lista).
 const expiredIds = createRoot(() => createMemo(() => new Set(c.expiredTerms(data, today()).map((a) => a.id))));
+/** Qué color es cada tipo de cuenta (solo los tipos que hay). */
+export function KindLegend(props: { accounts: Account[] }) {
+  const kinds = () => (["SAVINGS", "TERM", "INVEST"] as const).filter((k) => props.accounts.some((a) => a.kind === k));
+  return (
+    <Show when={kinds().length > 1}>
+      <div class="kind-legend">
+        <For each={kinds()}>{(k) => <span class={`kind-${k}`}><i />{KIND_LABEL[k]}</span>}</For>
+      </div>
+    </Show>
+  );
+}
+
 export const isExpired = (a: Account) => a.kind === "TERM" && expiredIds().has(a.id);
 
 export function ExpiredButton(props: { a: Account }) {
@@ -334,7 +346,7 @@ function AccountRow(props: { a: Account }) {
   const last = () => c.lastChange(props.a.id, data.movements);
   const openDetail = () => open({ type: "detail", id: props.a.id });
   return (
-    <div class="acct-row" classList={{ compact: compact() }} role="button" tabIndex={0} title="Ver los movimientos" onClick={openDetail} onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openDetail()}>
+    <div class={`acct-row kind-${props.a.kind}`} classList={{ compact: compact() }} role="button" tabIndex={0} title="Ver los movimientos" onClick={openDetail} onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openDetail()}>
       <span class="acct-id">
         <span class="acct-bank"><b>{props.a.bank || "Cuenta"}</b><CurrencyTag cur={props.a.currency} /></span>
         <Show when={!compact()}>
@@ -407,6 +419,7 @@ export function Home() {
           tools={<Show when={accounts().length}><IconBtn d={compact() ? PATHS.list : PATHS.grid} title={compact() ? "Mostrar el detalle de las cuentas" : "Mostrar solo los saldos"} onClick={toggleCompact} /></Show>}
         />
         <Show when={accounts().length} fallback={<p class="ledger-empty">Agregá tu primera caja de ahorro, plazo fijo o inversión: el banco o la billetera, el número y la moneda.</p>}>
+          <KindLegend accounts={accounts()} />
           <div class="rows" classList={{ "rows-compact": compact() }}>
             <For each={c.groupByBank(accounts())}>
               {(g) => (
