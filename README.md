@@ -16,8 +16,11 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
 - **Prioridad y orden**: cuentas y metas se ordenan arrastrando (o con flechas); en las metas, el orden es la **prioridad** (#1, #2…).
 - **Metas con %** de los ahorros y **reparto inteligente** de cada ingreso: primero la cuota del mes de cada meta por prioridad, después se repone el fondo de emergencia y el resto adelanta las metas (con un piso mínimo para el fondo). En el historial se ve cuánto de cada ingreso fue a metas y cuánto al fondo.
 - **Fondo de emergencia** (% del total, sincronizado en la colección `ajustes`): un retiro general baja todo en proporción, uno «del fondo» baja solo el fondo.
-- **Dos pantallas de inicio**, a elegir en Ajustes: la **moderna** (una franja muestra cómo se reparte lo ahorrado entre el fondo de emergencia, cada meta y lo libre; metas y cuentas en filas, como un libro) y la **clásica** (tarjetas, igual que en el celular).
+- **Dos pantallas de inicio**, a elegir en Ajustes: la **moderna** (una franja muestra cómo se reparte lo ahorrado entre el fondo de emergencia y cada meta; metas y cuentas en filas, como un libro) y la **clásica** (tarjetas, igual que en el celular).
 - **Ojito** para ocultar los montos, cuentas en vista **compacta**, metas y fondo **plegables**.
+- **Plazo fijo vencido**: al abrir la app pregunta si **extenderlo** (el interés pasa al capital y sigue con fechas nuevas, la tasa se puede cambiar) o **cerrarlo** (la plata pasa a la caja de ahorro del mismo banco, o a la cuenta de la misma moneda que elijas, con una transferencia que no desacomoda el reparto). Los cerrados quedan en **Cerradas**, con su historial.
+- **Cuentas agrupadas por banco**: un banco con varias cuentas va en una tarjeta que se abre, con su saldo por moneda.
+- La **ganancia estimada** de las inversiones y el **interés ganado** de los plazos fijos van en una etiqueta ámbar, aparte de los ingresos en verde.
 - **17 temas** de colores planos (Claro, Papel, Arena, Menta, Cielo, Rosa, Limón, Oscuro, Grafito, Noche, Océano, Bosque, Lila, Vino, Atardecer, Alto contraste y Negro total), los mismos del celular. Las letras salen solas en negro o blanco según el contraste con el fondo, así siempre se leen. Las columnas se acomodan al ancho de la ventana.
 - **Funciona sin conexión**: todo se guarda primero en la PC y se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar.
 
