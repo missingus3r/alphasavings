@@ -22,11 +22,11 @@ export function balance(accountId: string, ms: Movement[]): number {
   return live(ms, accountId).reduce((s, m) => s + m.amount, 0);
 }
 
-/** El último ingreso o retiro: las correcciones (`SET`) no cuentan. */
+/** El último ingreso o retiro: las correcciones (`SET`) y las transferencias no cuentan. */
 export function lastChange(accountId: string, ms: Movement[]): Change | null {
   const list = live(ms, accountId);
   let idx = list.length - 1;
-  while (idx >= 0 && list[idx].kind === "SET") idx--;
+  while (idx >= 0 && (list[idx].kind === "SET" || list[idx].transferId)) idx--;
   if (idx < 0) return null;
   const last = list[idx];
   const before = list.slice(0, idx).reduce((s, m) => s + m.amount, 0);
@@ -80,6 +80,7 @@ export function yieldOf(a: Account, ms: Movement[], today: string): Yield {
   const start = dayOf(a.startDate) ?? dayOf(isoOf(new Date(a.createdAt || Date.now())))!;
   const r = (a.rate || 0) / 100;
   const y = (earned: number, atEnd: number | null = null, daysToEnd: number | null = null): Yield => ({ capital, earned, atEnd, daysToEnd, value: capital + earned });
+  if (isClosed(a)) return y(0);
   if (a.kind === "TERM") {
     const end = dayOf(a.endDate);
     const total = end === null ? null : Math.max(0, end - start);
@@ -95,6 +96,54 @@ export function yieldOf(a: Account, ms: Movement[], today: string): Yield {
 }
 
 export const value = (a: Account, ms: Movement[], today: string) => yieldOf(a, ms, today).value;
+
+export const isClosed = (a: Account) => a.closedAt != null;
+
+/** Plazos fijos que vencieron y todavía tienen plata: vivos, sin cerrar, con vencimiento hasta hoy. */
+export function expiredTerms(snap: Snapshot, today: string): Account[] {
+  const now = dayOf(today)!;
+  return byOrder(snap.accounts).filter((a) => {
+    const end = dayOf(a.endDate);
+    return a.kind === "TERM" && !isClosed(a) && end !== null && end <= now && balance(a.id, snap.movements) > 0.005;
+  });
+}
+
+/** Nombre de banco comparable: sin espacios de más ni mayúsculas. */
+export const bankKey = (bank: string) => bank.trim().replace(/\s+/g, " ").toLowerCase();
+
+export interface BankGroup {
+  key: string;
+  /** Como está escrito en la primera cuenta del grupo. */
+  bank: string;
+  accounts: Account[];
+}
+
+/** Agrupa cuentas ya ordenadas por banco, en el orden en que aparece cada banco. */
+export function groupByBank(accounts: Account[]): BankGroup[] {
+  const map = new Map<string, BankGroup>();
+  for (const a of accounts) {
+    const key = bankKey(a.bank);
+    const g = map.get(key);
+    if (g) g.accounts.push(a);
+    else map.set(key, { key, bank: a.bank.trim(), accounts: [a] });
+  }
+  return [...map.values()];
+}
+
+/** Extender un plazo vencido: arranca el día que venció, con el mismo plazo, sumando el interés que generó. */
+export function extendPlan(a: Account, ms: Movement[], _today: string): { interest: number; start: string; end: string; days: number } {
+  const start = a.endDate ?? _today;
+  const days = Math.max(1, (dayOf(a.endDate) ?? 0) - (dayOf(a.startDate) ?? dayOf(a.endDate) ?? 0));
+  const end = new Date(Date.parse(`${start}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+  return { interest: yieldOf(a, ms, start).earned, start, end, days };
+}
+
+/** A dónde puede ir la plata al cerrar un plazo: misma moneda; la caja del mismo banco va primero. */
+export function closeTargets(snap: Snapshot, term: Account): { preferred: Account | null; options: Account[] } {
+  const options = byOrder(snap.accounts).filter((a) => a.id !== term.id && !isClosed(a) && a.currency === term.currency);
+  const preferred = options.find((a) => a.kind === "SAVINGS" && bankKey(a.bank) === bankKey(term.bank)) ?? null;
+  return { preferred, options };
+}
 
 /** Inversión con interés compuesto: sin el dato (cuentas de antes o del celular) cuenta como compuesta. */
 export const isCompound = (a: Account) => a.compound !== false;
@@ -191,7 +240,7 @@ export function allocate(snap: Snapshot, rate: number, pct: number, floor = 50, 
     for (const k of Object.keys(g)) g[k] *= 1 - f;
   };
 
-  const ms = snap.movements.filter((m) => !m.deleted && cur.has(m.accountId)).sort((a, b) => a.at - b.at || a.updatedAt - b.updatedAt);
+  const ms = snap.movements.filter((m) => !m.deleted && !m.transferId && cur.has(m.accountId)).sort((a, b) => a.at - b.at || a.updatedAt - b.updatedAt);
   for (const m of ms) {
     const v = convert(m.amount, cur.get(m.accountId)!, "UYU", rate);
     const dayIso = isoOf(new Date(m.at));

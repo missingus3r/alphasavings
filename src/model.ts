@@ -20,6 +20,8 @@ export interface Account {
   order?: number | null;
   /** Inversión: true = interés compuesto (se capitaliza cada día); false = simple. Sin valor = compuesto (como antes). */
   compound?: boolean;
+  /** Cuenta cerrada (ms): no se borra, queda en «Cerradas» con su historial y saldo 0. */
+  closedAt?: number | null;
   [extra: string]: unknown;
 }
 
@@ -35,6 +37,8 @@ export interface Movement {
   deleted: boolean;
   /** Retiro que sale del fondo de emergencia: baja solo el fondo, no lo de las metas. */
   fromEmergency?: boolean;
+  /** Los dos lados de una transferencia (sale de una cuenta, entra a otra) comparten este id. El reparto los ignora. */
+  transferId?: string;
   [extra: string]: unknown;
 }
 

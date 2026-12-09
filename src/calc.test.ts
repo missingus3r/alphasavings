@@ -204,3 +204,81 @@ describe("correcciones, fondo de emergencia y reparto", () => {
     expect(c.byOrder(as).map((a) => a.id)).toEqual(["q", "p"]);
   });
 });
+
+describe("vencimientos, transferencias y bancos", () => {
+  const T = "2026-12-08";
+  const jan = new Date(2026, 0, 1).getTime();
+  const g = goal({ id: "g", name: "Auto", target: 12000, currency: "UYU", deadline: "2027-01-01", order: 1, percent: 100 });
+  const a1 = acc({ id: "a1", createdAt: 0 });
+  const a2 = acc({ id: "a2", createdAt: 1, bank: "Itaú" });
+  const snap = (movements: Movement[], accounts: Account[] = [a1, a2]): Snapshot => ({ accounts, movements, goals: [g], settings: [] });
+
+  it("una transferencia no cambia el reparto", () => {
+    const base = [mv(1000, jan, { id: "1", accountId: "a1" })];
+    const r0 = c.allocate(snap(base), 40, 20, 50, T);
+    const moved = [...base, mv(-400, jan + 5, { id: "2", accountId: "a1", transferId: "t" }), mv(400, jan + 5, { id: "3", accountId: "a2", transferId: "t" })];
+    const r1 = c.allocate(snap(moved), 40, 20, 50, T);
+    expect(r1.fund).toBeCloseTo(r0.fund, 6);
+    expect(r1.goals.g).toBeCloseTo(r0.goals.g, 6);
+  });
+
+  it("una transferencia sin su otro lado se ignora sin romper", () => {
+    const ms = [mv(1000, jan, { id: "1", accountId: "a1" }), mv(-400, jan + 5, { id: "2", accountId: "a1", transferId: "t" })];
+    const r = c.allocate(snap(ms), 40, 20, 50, T);
+    expect(r.fund + r.goals.g).toBeCloseTo(c.total(snap(ms), "UYU", 40, T), 6);
+  });
+
+  it("una cuenta cerrada no rinde", () => {
+    const term = acc({ id: "t", kind: "TERM", rate: 10, startDate: "2026-01-01", endDate: "2026-12-31", closedAt: 5 });
+    const y = c.yieldOf(term, [mv(100_000, 1, { accountId: "t" })], "2026-07-01");
+    expect(y.earned).toBe(0);
+    expect(y.atEnd).toBeNull();
+    expect(y.daysToEnd).toBeNull();
+    expect(c.isClosed(term)).toBe(true);
+    expect(c.isClosed(acc())).toBe(false);
+  });
+
+  it("«Último» salta las transferencias", () => {
+    const ms = [mv(500, 1, { id: "1", accountId: "a1" }), mv(-100, 2, { id: "2", accountId: "a1", transferId: "t" })];
+    expect(c.lastChange("a1", ms)!.movement.id).toBe("1");
+  });
+
+  it("plazos vencidos: solo vivos, sin cerrar, con fecha ≤ hoy y con plata", () => {
+    const t = (id: string, o: Partial<Account> = {}) => acc({ id, kind: "TERM", rate: 5, startDate: "2026-06-01", endDate: T, ...o });
+    const accounts = [t("hoy"), t("sinFecha", { endDate: null }), t("vacio"), t("cerrado", { closedAt: 1 }), t("borrado", { deleted: true }), t("manana", { endDate: "2026-12-09" }), acc({ id: "caja" })];
+    const ms = accounts.filter((a) => a.id !== "vacio").map((a) => mv(1000, 1, { id: `m-${a.id}`, accountId: a.id }));
+    expect(c.expiredTerms({ accounts, movements: ms, goals: [], settings: [] }, T).map((a) => a.id)).toEqual(["hoy"]);
+  });
+
+  it("bancos: mismo nombre sin mayúsculas ni espacios de más, en orden de aparición", () => {
+    expect(c.bankKey("  BROU ")).toBe(c.bankKey("brou"));
+    expect(c.bankKey("Banco   Itaú")).toBe("banco itaú");
+    const list = [acc({ id: "1", bank: "BROU" }), acc({ id: "2", bank: "Itaú" }), acc({ id: "3", bank: "brou " })];
+    const gs = c.groupByBank(list);
+    expect(gs.map((x) => x.bank)).toEqual(["BROU", "Itaú"]);
+    expect(gs[0].accounts.map((a) => a.id)).toEqual(["1", "3"]);
+  });
+
+  it("extender: arranca al vencer, con el mismo plazo y el interés del plazo", () => {
+    const term = acc({ id: "t", kind: "TERM", rate: 10, startDate: "2026-01-01", endDate: "2026-07-01" });
+    const p = c.extendPlan(term, [mv(100_000, 1, { accountId: "t" })], T);
+    expect(p.start).toBe("2026-07-01");
+    expect(p.days).toBe(181);
+    expect(p.end).toBe("2026-12-29");
+    expect(p.interest).toBeCloseTo((100_000 * 0.1 * 181) / 365, 6);
+  });
+
+  it("cerrar: la caja del mismo banco y moneda; si no, otras de la misma moneda", () => {
+    const term = acc({ id: "t", bank: "Itaú", currency: "USD", kind: "TERM" });
+    const cajaUyuItau = acc({ id: "c1", bank: "Itaú", currency: "UYU" });
+    const cajaUsdBrou = acc({ id: "c2", bank: "BROU", currency: "USD" });
+    const s1: Snapshot = { accounts: [term, cajaUyuItau, cajaUsdBrou], movements: [], goals: [], settings: [] };
+    const r1 = c.closeTargets(s1, term);
+    expect(r1.preferred).toBeNull();
+    expect(r1.options.map((a) => a.id)).toEqual(["c2"]);
+    const cajaUsdItau = acc({ id: "c3", bank: " itaú", currency: "USD", createdAt: Date.parse("2026-02-01T12:00:00") });
+    const r2 = c.closeTargets({ ...s1, accounts: [...s1.accounts, cajaUsdItau, acc({ id: "x", currency: "USD", closedAt: 1 })] }, term);
+    expect(r2.preferred?.id).toBe("c3");
+    expect(r2.options.map((a) => a.id)).toEqual(["c2", "c3"]);
+  });
+});
