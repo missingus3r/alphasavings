@@ -105,8 +105,10 @@ function AccountDialog(props: { id: string | null }) {
         if (shares !== null && !(shares > 0)) return setErr(`La cantidad de ${h.name} no es válida.`);
         const inv = c.parseAmount(h.invested);
         if (inv === null || inv < 0) return setErr(`Poné cuánto invertiste en ${h.name}.`);
-        // Con símbolo y cantidad el celular le pone el precio en vivo: si «Valor hoy» está vacío, arranca en lo invertido.
-        const v = h.value.trim() ? c.parseAmount(h.value) : h.ticker && shares ? inv : null;
+        if (h.ticker && !shares) return setErr(`Poné cuántas acciones de ${h.name} tenés.`);
+        // Con símbolo el valor lo pone el celular con el precio en vivo: hasta entonces queda el de antes (o lo invertido).
+        const before = (old?.holdings ?? []).find((x) => x.ticker === h.ticker && x.shares === shares)?.value;
+        const v = h.ticker ? before ?? inv : c.parseAmount(h.value);
         if (v === null || v < 0) return setErr(`Poné cuánto vale hoy ${h.name}.`);
         parsed.push({ name: h.name, invested: inv, value: v, ...(h.ticker ? { ticker: h.ticker, shares } : {}) });
       }
@@ -161,14 +163,16 @@ function AccountDialog(props: { id: string | null }) {
           return (
             <div class={ticker ? "row3" : "row2"}>
               <Show when={ticker}>
-                {field(`${name} · ${ticker}: cantidad`, <input type="text" inputmode="decimal" value={h().shares} onInput={(e) => setH(i, { shares: e.currentTarget.value })} placeholder="10" />, "Para el precio en vivo")}
+                {field(`${name} · ${ticker}: cantidad`, <input type="text" inputmode="decimal" value={h().shares} onInput={(e) => setH(i, { shares: e.currentTarget.value })} placeholder="10" />, "El valor lo pone el precio en vivo")}
               </Show>
               {field(ticker ? "Invertido" : `${name}: invertido`, <input type="text" inputmode="decimal" value={h().invested} onInput={(e) => setH(i, { invested: e.currentTarget.value })} placeholder="1.000" />)}
-              {field("Valor hoy", <input type="text" inputmode="decimal" value={h().value} onInput={(e) => setH(i, { value: e.currentTarget.value })} placeholder="1.100" />)}
+              <Show when={!ticker}>
+                {field("Valor hoy", <input type="text" inputmode="decimal" value={h().value} onInput={(e) => setH(i, { value: e.currentTarget.value })} placeholder="1.100" />)}
+              </Show>
             </div>
           );
         }}</Index>
-        <small class="hint">Montos en {cur() === "UYU" ? "pesos" : "dólares"}. Con símbolo y cantidad, el celular actualiza «Valor hoy» solo; las demás se actualizan a mano.</small>
+        <small class="hint">Montos en {cur() === "UYU" ? "pesos" : "dólares"}. Las que tienen símbolo toman el valor solas (el celular las actualiza con el precio en vivo); las demás llevan «Valor hoy» a mano.</small>
       </Show>
       <Show when={kind() !== "SAVINGS" && kind() !== "STOCKS"}>
         <div class="row3">

@@ -223,13 +223,10 @@ function AccountCard(props: { a: Account }) {
         </Show>
       </div>
       <div class="acc-actions">
-        <Show when={props.a.kind === "STOCKS"} fallback={<>
+        {/* Acciones: sin botones; el valor de las que tienen símbolo lo actualiza el celular con el precio en vivo. */}
+        <Show when={props.a.kind !== "STOCKS"}>
           <button type="button" class="btn fill-up" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "IN" }); }}>+ Ingresar</button>
           <button type="button" class="btn fill-down" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "OUT" }); }}>− Sacar</button>
-        </>}>
-          <Show when={!c.isClosed(props.a)}>
-            <button type="button" class="btn fill-up" onClick={(e) => { e.stopPropagation(); open({ type: "account", id: props.a.id }); }}>Actualizar valores</button>
-          </Show>
         </Show>
       </div>
     </article>

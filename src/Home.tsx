@@ -404,13 +404,10 @@ function AccountRow(props: { a: Account }) {
       </span>
       <Show when={!compact()}>
         <span class="acct-actions">
-          <Show when={props.a.kind === "STOCKS"} fallback={<>
+          {/* Acciones: sin botones; el valor de las que tienen símbolo lo actualiza el celular con el precio en vivo. */}
+          <Show when={props.a.kind !== "STOCKS"}>
             <button type="button" class="btn row-in" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "IN" }); }}>Ingresar</button>
             <button type="button" class="btn row-out" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "OUT" }); }}>Sacar</button>
-          </>}>
-            <Show when={!c.isClosed(props.a)}>
-              <button type="button" class="btn row-in" onClick={(e) => { e.stopPropagation(); open({ type: "account", id: props.a.id }); }}>Actualizar valores</button>
-            </Show>
           </Show>
         </span>
       </Show>
