@@ -73,7 +73,7 @@ export interface Yield {
   value: number;
 }
 
-/** Plazo fijo: interés simple hasta hoy, sin pasar del vencimiento. Inversión: compuesta (capitaliza cada día) o simple. Caja: no rinde. */
+/** Plazo fijo: interés simple hasta hoy, sin pasar del vencimiento. Inversión: compuesta (capitaliza cada día) o simple. Caja: no rinde. Acciones: lo invertido y lo que valen hoy. */
 export function yieldOf(a: Account, ms: Movement[], today: string): Yield {
   const capital = balance(a.id, ms);
   const now = dayOf(today)!;
@@ -87,6 +87,13 @@ export function yieldOf(a: Account, ms: Movement[], today: string): Yield {
     const d = Math.max(0, now - start);
     const elapsed = total === null ? d : Math.min(d, total);
     return y((capital * r * elapsed) / 365, total === null ? null : (capital * r * total) / 365, end === null ? null : end - now);
+  }
+  if (a.kind === "STOCKS") {
+    // Acciones: el capital es lo invertido y la ganancia, lo que valen hoy menos eso. Los movimientos no cuentan.
+    const hs = a.holdings ?? [];
+    const invested = hs.reduce((s, h) => s + (h.invested || 0), 0);
+    const val = hs.reduce((s, h) => s + (h.value || 0), 0);
+    return { capital: invested, earned: val - invested, atEnd: null, daysToEnd: null, value: val };
   }
   if (a.kind === "INVEST") {
     const days = Math.max(0, now - start);

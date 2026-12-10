@@ -1,6 +1,18 @@
 // El mismo modelo que la app del celular (mismos nombres de campo que en Mongo).
 export type Currency = "UYU" | "USD";
-export type AccountKind = "SAVINGS" | "TERM" | "INVEST";
+export type AccountKind = "SAVINGS" | "TERM" | "INVEST" | "STOCKS";
+
+/**
+ * Una acción de una cuenta de tipo Acciones (celular 0.9.0): lo invertido y lo que vale hoy, en la moneda de la cuenta.
+ * Con `ticker` (símbolo de Yahoo) y `shares`, el celular actualiza `value` con el precio en vivo; acá se muestra y se edita.
+ */
+export interface Holding {
+  name: string;
+  invested: number;
+  value: number;
+  ticker?: string | null;
+  shares?: number | null;
+}
 export type MovementKind = "IN" | "OUT" | "SET";
 
 export interface Account {
@@ -22,6 +34,8 @@ export interface Account {
   compound?: boolean;
   /** Cuenta cerrada (ms): no se borra, queda en «Cerradas» con su historial y saldo 0. */
   closedAt?: number | null;
+  /** Acciones: cada una con lo invertido y lo que vale hoy. Vacío o ausente en los otros tipos. */
+  holdings?: Holding[];
   [extra: string]: unknown;
 }
 
@@ -167,6 +181,6 @@ export interface SyncStatus {
   reason: string | null;
 }
 
-export const KIND_LABEL: Record<AccountKind, string> = { SAVINGS: "Caja de ahorro", TERM: "Plazo fijo", INVEST: "Inversión" };
+export const KIND_LABEL: Record<AccountKind, string> = { SAVINGS: "Caja de ahorro", TERM: "Plazo fijo", INVEST: "Inversión", STOCKS: "Acciones" };
 export const SYMBOL: Record<Currency, string> = { UYU: "$", USD: "US$" };
 export const BANKS = ["BROU", "Itaú", "Santander", "Scotiabank", "BBVA", "HSBC", "Heritage", "Bandes", "BHU", "Prex", "Mercado Pago", "Midinero", "OCA Blue", "Ripio"];

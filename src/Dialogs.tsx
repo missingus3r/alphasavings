@@ -1,6 +1,6 @@
-import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createSignal, For, Index, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import * as c from "./calc";
-import type { Account, AccountKind, Currency, MovementKind } from "./model";
+import type { Account, AccountKind, Currency, Holding, MovementKind } from "./model";
 import { BANKS, KIND_LABEL } from "./model";
 import { Both, copy, CurrencyTag, Icon, money, other, signed, YieldLines } from "./Home";
 import {
@@ -59,6 +59,14 @@ export const field = (label: string, el: JSX.Element, hint?: string | (() => str
   );
 };
 
+/** Acciones para elegir con un toque y su símbolo de Yahoo (null = sin precio en vivo; igual que el celular). */
+const STOCKS: [string, string | null][] = [["Farmashop", null], ["Apple", "AAPL"], ["Nvidia", "NVDA"], ["Microsoft", "MSFT"],
+  ["Tesla", "TSLA"], ["Amazon", "AMZN"], ["Google", "GOOGL"], ["Meta", "META"]];
+/** Un símbolo de bolsa escrito a mano (AMD, BRK-B): así el celular le pone precio en vivo. */
+const TICKER = /^[A-Z][A-Z0-9.-]{0,7}$/;
+/** Una acción mientras se edita: los montos como texto. */
+type HoldingDraft = { name: string; invested: string; value: string; ticker: string | null; shares: string };
+
 const plusDays = (iso: string, days: number) => c.isoOf(new Date(Date.parse(`${iso}T12:00:00`) + days * 86_400_000));
 
 function AccountDialog(props: { id: string | null }) {
@@ -72,6 +80,14 @@ function AccountDialog(props: { id: string | null }) {
   const [endDate, setEnd] = createSignal(old?.endDate ?? plusDays(today(), 30));
   // Las inversiones nuevas arrancan con interés simple; las de antes (sin el dato) eran compuestas.
   const [compound, setCompound] = createSignal(old?.kind === "INVEST" ? c.isCompound(old) : false);
+  const [holdings, setHoldings] = createSignal<HoldingDraft[]>((old?.holdings ?? []).map((h) => ({
+    name: h.name, invested: c.number(h.invested), value: c.number(h.value), ticker: h.ticker ?? null, shares: h.shares ? c.number(h.shares) : "",
+  })));
+  const [otherStock, setOtherStock] = createSignal("");
+  const has = (n: string) => holdings().some((h) => h.name.toLowerCase() === n.toLowerCase());
+  const toggleStock = (n: string, ticker: string | null) =>
+    setHoldings(has(n) ? holdings().filter((h) => h.name.toLowerCase() !== n.toLowerCase()) : [...holdings(), { name: n, invested: "", value: "", ticker, shares: "" }]);
+  const setH = (i: number, patch: Partial<HoldingDraft>) => setHoldings(holdings().map((h, j) => (j === i ? { ...h, ...patch } : h)));
   const [err, setErr] = createSignal("");
   const termDays = () => {
     const s = c.dayOf(startDate());
@@ -80,7 +96,22 @@ function AccountDialog(props: { id: string | null }) {
   };
   const save = async () => {
     if (!bank().trim()) return setErr("Poné el banco.");
-    const r = kind() === "SAVINGS" ? 0 : c.parseAmount(rateTxt());
+    const stocks = kind() === "STOCKS";
+    let parsed: Holding[] = [];
+    if (stocks) {
+      if (!holdings().length) return setErr("Elegí al menos una acción.");
+      for (const h of holdings()) {
+        const shares = h.shares.trim() ? c.parseAmount(h.shares) : null;
+        if (shares !== null && !(shares > 0)) return setErr(`La cantidad de ${h.name} no es válida.`);
+        const inv = c.parseAmount(h.invested);
+        if (inv === null || inv < 0) return setErr(`Poné cuánto invertiste en ${h.name}.`);
+        // Con símbolo y cantidad el celular le pone el precio en vivo: si «Valor hoy» está vacío, arranca en lo invertido.
+        const v = h.value.trim() ? c.parseAmount(h.value) : h.ticker && shares ? inv : null;
+        if (v === null || v < 0) return setErr(`Poné cuánto vale hoy ${h.name}.`);
+        parsed.push({ name: h.name, invested: inv, value: v, ...(h.ticker ? { ticker: h.ticker, shares } : {}) });
+      }
+    }
+    const r = kind() === "SAVINGS" || stocks ? 0 : c.parseAmount(rateTxt());
     if (r === null || r < 0) return setErr("La tasa anual no es un número válido.");
     if (kind() === "TERM" && endDate() && (termDays() ?? 0) <= 0) return setErr("El vencimiento tiene que ser después del inicio.");
     await saveAccount(props.id, {
@@ -89,9 +120,10 @@ function AccountDialog(props: { id: string | null }) {
       currency: cur(),
       kind: kind(),
       rate: r,
-      startDate: kind() === "SAVINGS" ? null : startDate() || null,
+      startDate: kind() === "SAVINGS" || stocks ? null : startDate() || null,
       endDate: kind() === "TERM" ? endDate() || null : null,
       ...(kind() === "INVEST" ? { compound: compound() } : {}),
+      holdings: stocks ? parsed : [],
     });
     close();
   };
@@ -104,12 +136,41 @@ function AccountDialog(props: { id: string | null }) {
         <For each={BANKS}>{(b) => <button type="button" class="chip" classList={{ on: bank() === b }} onClick={() => setBank(b)}>{b}</button>}</For>
       </div>
       {field("Banco o billetera", <input type="text" value={bank()} onInput={(e) => setBank(e.currentTarget.value)} placeholder="BROU, Itaú, …" />)}
-      {field(kind() === "SAVINGS" ? "Número de caja de ahorro" : "Número o referencia (opcional)", <input type="text" value={number()} onInput={(e) => setNumber(e.currentTarget.value)} placeholder="001234567-00001" />)}
+      {field(kind() === "SAVINGS" ? "Número de caja de ahorro" : kind() === "STOCKS" ? "Cuenta de bolsa o corredor (opcional)" : "Número o referencia (opcional)", <input type="text" value={number()} onInput={(e) => setNumber(e.currentTarget.value)} placeholder="001234567-00001" />)}
       <div class="row2">
         {field("Moneda", <Seg value={cur()} onChange={setCur} options={[["UYU", "Pesos ($)"], ["USD", "Dólares (US$)"]]} />)}
-        {field("Tipo", <Seg value={kind()} onChange={setKind} options={[["SAVINGS", "Caja de ahorro"], ["TERM", "Plazo fijo"], ["INVEST", "Inversión"]]} />)}
+        {field("Tipo", <Seg value={kind()} onChange={setKind} options={[["SAVINGS", "Caja de ahorro"], ["TERM", "Plazo fijo"], ["INVEST", "Inversión"], ["STOCKS", "Acciones"]]} />)}
       </div>
-      <Show when={kind() !== "SAVINGS"}>
+      <Show when={kind() === "STOCKS"}>
+        <small class="hint">Acciones: tocá para elegir una o varias.</small>
+        <div class="chips">
+          <For each={[...STOCKS, ...holdings().filter((h) => !STOCKS.some(([n]) => n.toLowerCase() === h.name.toLowerCase())).map((h) => [h.name, h.ticker] as [string, string | null])]}>
+            {([n, t]) => <button type="button" class="chip" classList={{ on: has(n) }} onClick={() => toggleStock(n, t)}>{n}</button>}
+          </For>
+        </div>
+        <div class="row2">
+          {field("Otra acción", <input type="text" value={otherStock()} onInput={(e) => setOtherStock(e.currentTarget.value)} placeholder="AMD, Mercado Libre…" />, "Si escribís el símbolo en mayúsculas (AMD), el celular le pone el precio en vivo")}
+          <button type="button" class="btn" disabled={!otherStock().trim() || has(otherStock().trim())}
+            onClick={() => { const n = otherStock().trim(); toggleStock(n, TICKER.test(n) ? n : null); setOtherStock(""); }}>Agregar</button>
+        </div>
+        {/* Index y no For: con For cada tecla rearmaba la fila (objeto nuevo) y el cursor se iba. */}
+        <Index each={holdings()}>{(h, i) => {
+          // Nombre y símbolo no cambian en la fila: leídos una vez, así escribir un monto no rearma los campos.
+          const name = h().name;
+          const ticker = h().ticker;
+          return (
+            <div class={ticker ? "row3" : "row2"}>
+              <Show when={ticker}>
+                {field(`${name} · ${ticker}: cantidad`, <input type="text" inputmode="decimal" value={h().shares} onInput={(e) => setH(i, { shares: e.currentTarget.value })} placeholder="10" />, "Para el precio en vivo")}
+              </Show>
+              {field(ticker ? "Invertido" : `${name}: invertido`, <input type="text" inputmode="decimal" value={h().invested} onInput={(e) => setH(i, { invested: e.currentTarget.value })} placeholder="1.000" />)}
+              {field("Valor hoy", <input type="text" inputmode="decimal" value={h().value} onInput={(e) => setH(i, { value: e.currentTarget.value })} placeholder="1.100" />)}
+            </div>
+          );
+        }}</Index>
+        <small class="hint">Montos en {cur() === "UYU" ? "pesos" : "dólares"}. Con símbolo y cantidad, el celular actualiza «Valor hoy» solo; las demás se actualizan a mano.</small>
+      </Show>
+      <Show when={kind() !== "SAVINGS" && kind() !== "STOCKS"}>
         <div class="row3">
           {field(kind() === "TERM" ? "Tasa del banco (% anual)" : "Rendimiento (% anual)", <input type="text" inputmode="decimal" value={rateTxt()} onInput={(e) => setRateTxt(e.currentTarget.value)} placeholder="5,5" />, kind() === "TERM" ? "Interés simple" : undefined)}
           {field(kind() === "TERM" ? "Fecha de constitución" : "Desde", <input type="date" value={startDate()} onInput={(e) => setStart(e.currentTarget.value)} />)}

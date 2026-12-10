@@ -26,6 +26,18 @@ describe("saldo e historial", () => {
   });
 });
 
+describe("acciones (celular 0.9.0)", () => {
+  const holdings = [{ name: "Farmashop", invested: 1000, value: 1100 }, { name: "Apple", invested: 500, value: 450, ticker: "AAPL", shares: 2 }];
+  it("el valor sale de las acciones, no de los movimientos", () => {
+    const a = acc({ kind: "STOCKS", currency: "USD", holdings });
+    const y = c.yieldOf(a, [{ id: "m", accountId: "a", amount: 9999, kind: "IN", at: 1, note: "", updatedAt: 1, deleted: false }], "2026-12-10");
+    expect(y.capital).toBe(1500);
+    expect(y.earned).toBe(50);
+    expect(y.value).toBe(1550);
+  });
+  it("sin acciones vale 0", () => expect(c.value(acc({ kind: "STOCKS" }), [], "2026-12-10")).toBe(0));
+});
+
 describe("plazo fijo e inversión", () => {
   const ms = [mv(100_000, 1)];
   const term = acc({ kind: "TERM", rate: 10, startDate: "2026-01-01", endDate: "2026-12-31" });

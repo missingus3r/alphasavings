@@ -6,7 +6,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
 import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, usersOf, withPrice } from "./expenses";
-import type { Account, AccountKind, Currency, Expense, ExpenseFreq, ExpenseLists, Goal, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
+import type { Account, AccountKind, Currency, Expense, ExpenseFreq, ExpenseLists, Goal, Holding, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
 import { configOf } from "./model";
 
 export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [], expenses: [], payments: [], expenseLists: [] });
@@ -112,6 +112,8 @@ export interface AccountForm {
   endDate: string | null;
   /** Solo inversiones. */
   compound?: boolean;
+  /** Solo acciones (en los otros tipos va vacío). */
+  holdings?: Holding[];
 }
 
 export async function saveAccount(id: string | null, f: AccountForm): Promise<string> {

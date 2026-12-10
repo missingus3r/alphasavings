@@ -389,6 +389,7 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--text2); font-weight: 600;
 .kind-SAVINGS { --kind: #3b82f6; }
 .kind-TERM { --kind: #a855f7; }
 .kind-INVEST { --kind: #ec4899; }
+.kind-STOCKS { --kind: #14b8a6; }
 .acct-row[class*="kind-"] { background: color-mix(in srgb, var(--kind) 16%, transparent); box-shadow: inset 4px 0 0 var(--kind); border-radius: 6px; margin-bottom: 4px; }
 .acct-row[class*="kind-"]:hover { background: color-mix(in srgb, var(--kind) 26%, transparent); }
 .card.account[class*="kind-"], .card.mini[class*="kind-"] { background: color-mix(in srgb, var(--kind) 16%, var(--surface)); box-shadow: inset 4px 0 0 var(--kind); }

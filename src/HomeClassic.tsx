@@ -2,7 +2,7 @@
 // la moderna está en Home.tsx. Los ayudantes compartidos (montos, monedas, íconos) vienen de ahí.
 import { createMemo, For, type JSX, Show } from "solid-js";
 import * as c from "./calc";
-import { BankHead, Both, ClosedSection, copy, CurrencyTag, ExpiredButton, Icon, isExpired, KindLegend, money, signed } from "./Home";
+import { BankHead, Both, ClosedSection, copy, CurrencyTag, ExpiredButton, Icon, isExpired, KindLegend, money, signed, StockLines } from "./Home";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL } from "./model";
 import {
@@ -176,7 +176,8 @@ function YieldLines(props: { a: Account }) {
     <Show when={c.isClosed(props.a)}>
       <small class="muted">{KIND_LABEL[props.a.kind]} cerrado el {new Date(props.a.closedAt!).toLocaleDateString("es-UY")}</small>
     </Show>
-    <Show when={props.a.kind !== "SAVINGS" && !c.isClosed(props.a)}>
+    <Show when={props.a.kind === "STOCKS" && !c.isClosed(props.a)}><StockLines a={props.a} /></Show>
+    <Show when={props.a.kind !== "SAVINGS" && props.a.kind !== "STOCKS" && !c.isClosed(props.a)}>
       <small class="muted">{KIND_LABEL[props.a.kind]} · {c.number(props.a.rate)} % anual{props.a.kind === "INVEST" ? (c.isCompound(props.a) ? " · compuesto" : " · simple") : ""} · capital {money(y().capital, cur())}</small>
       <Show when={props.a.kind === "TERM"} fallback={<span class="tag-est" title="Lo que habría rendido hasta hoy según la tasa: no es un ingreso">Ganancia estimada <b class="num">{signed(y().earned, cur())}</b></span>}>
         <span class="tag-est" title="El interés que generó hasta hoy, según la tasa: se suma al capital al extender o cerrar">Interés ganado <b class="num">{signed(y().earned, cur())}</b> · al vencer <b class="num">{signed(y().atEnd ?? 0, cur())}</b></span>
@@ -200,7 +201,7 @@ function AccountCard(props: { a: Account }) {
     <article class={`card account kind-${props.a.kind}`} onClick={() => open({ type: "detail", id: props.a.id })} title="Tocá para ver el historial">
       <header>
         <b class="grow ellipsis">{props.a.bank || "Cuenta"}</b>
-        <Show when={props.a.kind !== "SAVINGS"}><span class="badge">{props.a.kind === "TERM" ? "PF" : "INV"}</span></Show>
+        <Show when={props.a.kind !== "SAVINGS"}><span class="badge">{props.a.kind === "TERM" ? "PF" : props.a.kind === "STOCKS" ? "ACC" : "INV"}</span></Show>
         <CurrencyTag cur={props.a.currency} />
       </header>
       <Show when={props.a.number}>
@@ -212,7 +213,7 @@ function AccountCard(props: { a: Account }) {
       <b class="num acc-value">{money(y().value, props.a.currency)}</b>
       <div class="acc-lines">
         <YieldLines a={props.a} />
-        <Show when={last()} fallback={<small class="muted">Sin movimientos</small>}>
+        <Show when={props.a.kind !== "STOCKS" && last()} fallback={props.a.kind === "STOCKS" ? null : <small class="muted">Sin movimientos</small>}>
           {(l) => (
             <small classList={{ up: l().movement.amount >= 0, down: l().movement.amount < 0 }}>
               Último: <span class="num">{signed(l().movement.amount, props.a.currency)}</span>
@@ -222,8 +223,14 @@ function AccountCard(props: { a: Account }) {
         </Show>
       </div>
       <div class="acc-actions">
-        <button type="button" class="btn fill-up" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "IN" }); }}>+ Ingresar</button>
-        <button type="button" class="btn fill-down" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "OUT" }); }}>− Sacar</button>
+        <Show when={props.a.kind === "STOCKS"} fallback={<>
+          <button type="button" class="btn fill-up" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "IN" }); }}>+ Ingresar</button>
+          <button type="button" class="btn fill-down" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "OUT" }); }}>− Sacar</button>
+        </>}>
+          <Show when={!c.isClosed(props.a)}>
+            <button type="button" class="btn fill-up" onClick={(e) => { e.stopPropagation(); open({ type: "account", id: props.a.id }); }}>Actualizar valores</button>
+          </Show>
+        </Show>
       </div>
     </article>
   );
@@ -283,14 +290,13 @@ export function HomeClassic() {
               {(g) => {
                 const one = (a: Account) => (compact() ? <MiniAccountCard a={a} /> : <AccountCard a={a} />);
                 return (
-                  <Show when={g.accounts.length > 1} fallback={one(g.accounts[0])}>
-                    <div class="card bank-card" classList={{ open: bankOpen(g.key) }}>
-                      <BankHead group={g} class="in-card" />
-                      <Show when={bankOpen(g.key)}>
-                        <div class="grid" classList={{ "mini-grid": compact() }}><For each={g.accounts}>{(a) => one(a)}</For></div>
-                      </Show>
-                    </div>
-                  </Show>
+                  // Cada banco va plegado, aunque tenga una sola cuenta (igual que el celular 0.8.1).
+                  <div class="card bank-card" classList={{ open: bankOpen(g.key) }}>
+                    <BankHead group={g} class="in-card" />
+                    <Show when={bankOpen(g.key)}>
+                      <div class="grid" classList={{ "mini-grid": compact() }}><For each={g.accounts}>{(a) => one(a)}</For></div>
+                    </Show>
+                  </div>
                 );
               }}
             </For>

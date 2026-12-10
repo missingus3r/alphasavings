@@ -240,7 +240,7 @@ const shortDate = (t: number) => new Date(t).toLocaleDateString("es-UY", { day: 
 const expiredIds = createRoot(() => createMemo(() => new Set(c.expiredTerms(data, today()).map((a) => a.id))));
 /** Qué color es cada tipo de cuenta (solo los tipos que hay). */
 export function KindLegend(props: { accounts: Account[] }) {
-  const kinds = () => (["SAVINGS", "TERM", "INVEST"] as const).filter((k) => props.accounts.some((a) => a.kind === k));
+  const kinds = () => (["SAVINGS", "TERM", "INVEST", "STOCKS"] as const).filter((k) => props.accounts.some((a) => a.kind === k));
   return (
     <Show when={kinds().length > 1}>
       <div class="kind-legend">
@@ -297,14 +297,37 @@ export function ClosedSection() {
   );
 }
 
-/** Encabezado de un banco con varias cuentas: se toca para abrir o cerrar. */
+/** Las acciones de una cuenta de tipo Acciones: lo invertido, la ganancia y cada una con su resultado. Lo usan las dos pantallas y el detalle. */
+export function StockLines(props: { a: Account }) {
+  const y = () => c.yieldOf(props.a, data.movements, today());
+  const cur = () => props.a.currency;
+  return (
+    <>
+      <small class="muted">Acciones, invertido {money(y().capital, cur())}</small>
+      <span class="tag-est" title="Lo que valen hoy menos lo que se pagó">Ganancia <b class="num">{signed(y().earned, cur())}</b>
+        <Show when={y().capital > 0}> ({c.percent((y().earned / y().capital) * 100)})</Show></span>
+      <For each={props.a.holdings ?? []}>{(h) => {
+        const gain = (h.value || 0) - (h.invested || 0);
+        const live = !!h.ticker && (h.shares ?? 0) > 0;
+        return (
+          <small classList={{ up: gain >= 0, down: gain < 0 }} title={live ? "El celular lo actualiza con el precio en vivo" : "Se actualiza a mano"}>
+            {h.name}{live ? ` · ${c.number(h.shares!)} acc. · en vivo` : ""} · <span class="num">{money(h.value || 0, cur())}</span> (<span class="num">{signed(gain, cur())}</span>
+            <Show when={(h.invested || 0) > 0}>, {c.percent((gain / h.invested) * 100)}</Show>)
+          </small>
+        );
+      }}</For>
+    </>
+  );
+}
+
+/** Encabezado de un banco (con una o varias cuentas): se toca para abrir o cerrar. */
 export function BankHead(props: { group: c.BankGroup; class?: string }) {
   const expired = () => props.group.accounts.some(isExpired);
   return (
     <button type="button" class={`bank-head ${props.class ?? ""}`} aria-expanded={bankOpen(props.group.key)} onClick={() => toggleBank(props.group.key)}>
       <Icon d={bankOpen(props.group.key) ? PATHS.up : PATHS.down} />
       <b class="bank-name">{props.group.bank || "Sin banco"}</b>
-      <span class="muted">{props.group.accounts.length} cuentas</span>
+      <span class="muted">{props.group.accounts.length === 1 ? "1 cuenta" : `${props.group.accounts.length} cuentas`}</span>
       <Show when={expired()}><span class="bank-warn">Vencido</span></Show>
       <span class="grow" />
       <b class="num bank-total">{bankTotal(props.group.accounts)}</b>
@@ -325,7 +348,8 @@ export function YieldLines(props: { a: Account }) {
     <Show when={c.isClosed(props.a)}>
       <small class="muted">{KIND_LABEL[props.a.kind]} cerrado el {new Date(props.a.closedAt!).toLocaleDateString("es-UY")}</small>
     </Show>
-    <Show when={props.a.kind !== "SAVINGS" && !c.isClosed(props.a)}>
+    <Show when={props.a.kind === "STOCKS" && !c.isClosed(props.a)}><StockLines a={props.a} /></Show>
+    <Show when={props.a.kind !== "SAVINGS" && props.a.kind !== "STOCKS" && !c.isClosed(props.a)}>
       <small class="muted">{KIND_LABEL[props.a.kind]} al {c.number(props.a.rate)} % anual{props.a.kind === "INVEST" ? (c.isCompound(props.a) ? ", compuesto" : ", simple") : ""}, capital {money(y().capital, cur())}</small>
       <Show when={props.a.kind === "TERM"} fallback={<span class="tag-est" title="Lo que habría rendido hasta hoy según la tasa: no es un ingreso">Ganancia estimada <b class="num">{signed(y().earned, cur())}</b></span>}>
         <span class="tag-est" title="El interés que generó hasta hoy, según la tasa: se suma al capital al extender o cerrar">Interés ganado <b class="num">{signed(y().earned, cur())}</b>, al vencer <b class="num">{signed(y().atEnd ?? 0, cur())}</b></span>
@@ -364,14 +388,14 @@ function AccountRow(props: { a: Account }) {
       <Show when={!compact()}>
         <span class="acct-detail">
           <YieldLines a={props.a} />
-          <Show when={last()} fallback={<small class="muted">Sin movimientos todavía</small>}>
+          <Show when={props.a.kind !== "STOCKS"}><Show when={last()} fallback={<small class="muted">Sin movimientos todavía</small>}>
             {(l) => (
               <small classList={{ up: l().movement.amount >= 0, down: l().movement.amount < 0 }}>
                 Último: <span class="num">{signed(l().movement.amount, props.a.currency)}</span>
                 <Show when={l().pct !== null}> ({c.percent(l().pct!)})</Show>, el {shortDate(l().movement.at)}
               </small>
             )}
-          </Show>
+          </Show></Show>
         </span>
       </Show>
       <span class="acct-value">
@@ -380,8 +404,14 @@ function AccountRow(props: { a: Account }) {
       </span>
       <Show when={!compact()}>
         <span class="acct-actions">
-          <button type="button" class="btn row-in" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "IN" }); }}>Ingresar</button>
-          <button type="button" class="btn row-out" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "OUT" }); }}>Sacar</button>
+          <Show when={props.a.kind === "STOCKS"} fallback={<>
+            <button type="button" class="btn row-in" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "IN" }); }}>Ingresar</button>
+            <button type="button" class="btn row-out" onClick={(e) => { e.stopPropagation(); open({ type: "movement", accountId: props.a.id, kind: "OUT" }); }}>Sacar</button>
+          </>}>
+            <Show when={!c.isClosed(props.a)}>
+              <button type="button" class="btn row-in" onClick={(e) => { e.stopPropagation(); open({ type: "account", id: props.a.id }); }}>Actualizar valores</button>
+            </Show>
+          </Show>
         </span>
       </Show>
     </div>
@@ -424,14 +454,13 @@ export function Home() {
           <div class="rows" classList={{ "rows-compact": compact() }}>
             <For each={c.groupByBank(accounts())}>
               {(g) => (
-                <Show when={g.accounts.length > 1} fallback={<AccountRow a={g.accounts[0]} />}>
-                  <div class="bank-group" classList={{ open: bankOpen(g.key) }}>
-                    <BankHead group={g} />
-                    <Show when={bankOpen(g.key)}>
-                      <div class="bank-children" classList={{ "rows-compact": compact() }}><For each={g.accounts}>{(a) => <AccountRow a={a} />}</For></div>
-                    </Show>
-                  </div>
-                </Show>
+                // Cada banco va plegado, aunque tenga una sola cuenta (igual que el celular 0.8.1).
+                <div class="bank-group" classList={{ open: bankOpen(g.key) }}>
+                  <BankHead group={g} />
+                  <Show when={bankOpen(g.key)}>
+                    <div class="bank-children" classList={{ "rows-compact": compact() }}><For each={g.accounts}>{(a) => <AccountRow a={a} />}</For></div>
+                  </Show>
+                </div>
               )}
             </For>
           </div>
