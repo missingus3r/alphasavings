@@ -43,7 +43,7 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
 
 ## Compilar
 
-Necesitás [Node.js](https://nodejs.org) 22 o más nuevo y [Rust](https://rustup.rs) estable (en Windows, con WebView2, que ya viene con Windows 11).
+Necesitás [Node.js](https://nodejs.org) 22 o más nuevo y [Rust](https://rustup.rs) estable (en Windows, con WebView2, que ya viene con Windows 11; en Linux, con WebKitGTK 4.1).
 
 ```sh
 npm install
@@ -52,6 +52,18 @@ npx tauri build --no-bundle   # ejecutable en src-tauri/target/release/alphasavi
 ```
 
 En Windows, `build-release.bat` compila e instala la versión en `%LOCALAPPDATA%\AlphaSavings\versiones\<versión>` con un acceso directo en el escritorio.
+
+### Linux
+
+Anda en cualquier distribución con WebKitGTK 4.1 (Ubuntu 22.04 o más nuevo, Debian 12, Fedora 38+…). Para compilar en Debian/Ubuntu:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # Rust estable
+./build-release.sh
+```
+
+`build-release.sh` arma un AppImage y un paquete `.deb` en `src-tauri/target/release/bundle/`, e instala el AppImage para tu usuario en `~/.local/share/AlphaSavings/versiones/<versión>` con su entrada en el menú de aplicaciones. Para llevarla a otra máquina alcanza con copiar el AppImage (y darle permiso de ejecución) o instalar el `.deb` con `sudo apt install ./AlphaSavings_<versión>_amd64.deb`. La configuración queda en `~/.config/io.github.missingus3r.alphasavings`.
 
 Pruebas:
 

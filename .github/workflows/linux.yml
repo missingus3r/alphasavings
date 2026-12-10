@@ -1,0 +1,51 @@
+name: Linux
+
+# Compila AlphaSavings para Linux (AppImage y .deb) y corre las pruebas.
+# Los paquetes quedan como artefacto de cada corrida ("Actions" → la corrida → Artifacts).
+# Ubuntu 22.04: el AppImage armado ahí anda en las distribuciones más nuevas también.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Librerías del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Dependencias
+        run: npm ci
+
+      - name: Pruebas
+        run: |
+          npm test
+          npm run typecheck
+          cd src-tauri && cargo test
+
+      - name: Compilar AppImage y .deb
+        run: npx tauri build --bundles appimage,deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alphasavings-linux
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
