@@ -28,14 +28,6 @@
       "icons/icon.ico"
     ],
     "category": "Finance",
-    "shortDescription": "Ahorros, metas y gastos sincronizados con el celular",
-    "linux": {
-      "deb": {
-        "depends": [
-          "libwebkit2gtk-4.1-0",
-          "libgtk-3-0"
-        ]
-      }
-    }
+    "shortDescription": "Ahorros, metas y gastos sincronizados con el celular"
   }
 }
