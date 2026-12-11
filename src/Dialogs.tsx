@@ -60,7 +60,7 @@ export const field = (label: string, el: JSX.Element, hint?: string | (() => str
 };
 
 /** Acciones para elegir con un toque y su símbolo de Yahoo (null = sin precio en vivo; igual que el celular). */
-const STOCKS: [string, string | null][] = [["Farmashop", null], ["S&P 500 (VOO)", "VOO"], ["Apple", "AAPL"], ["Nvidia", "NVDA"], ["Microsoft", "MSFT"],
+const STOCKS: [string, string | null][] = [["Farmashop", null], ["Apple", "AAPL"], ["Nvidia", "NVDA"], ["Microsoft", "MSFT"],
   ["Tesla", "TSLA"], ["Amazon", "AMZN"], ["Google", "GOOGL"], ["Meta", "META"]];
 /** Un símbolo de bolsa escrito a mano (AMD, BRK-B): así el celular le pone precio en vivo. */
 const TICKER = /^[A-Z][A-Z0-9.-]{0,7}$/;
