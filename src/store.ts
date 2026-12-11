@@ -1,8 +1,7 @@
 // Estado de la interfaz. Los datos viven en Rust (copia local + sync con Mongo); acá se piden y se editan.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createSignal } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import { createSignal, createStore, reconcile } from "solid-js";
 import { todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
 import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, usersOf, withPrice } from "./expenses";
@@ -49,10 +48,14 @@ export function toggleBank(key: string) {
   setBanksOpen(next);
 }
 
-/** Plazos vencidos que se dejaron para «Después»: solo hasta cerrar la app. */
-const [snoozedList, setSnoozed] = createSignal<string[]>([]);
-export const snoozed = (id: string) => snoozedList().includes(id);
-export const snooze = (id: string) => setSnoozed([...snoozedList(), id]);
+/**
+ * Plazos vencidos que se dejaron para «Después»: solo hasta cerrar la app. Un Set común y no una señal: se lee
+ * enseguida después de escribirlo (`askNextExpired`) y en Solid 2 una señal recién toma el valor nuevo al
+ * terminar el lote; no se muestra en pantalla, así que no hace falta que sea reactivo.
+ */
+const snoozedIds = new Set<string>();
+export const snoozed = (id: string) => snoozedIds.has(id);
+export const snooze = (id: string) => void snoozedIds.add(id);
 
 export const [toasts, setToasts] = createSignal<{ id: number; text: string; kind: string }[]>([]);
 

@@ -1,6 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import * as c from "./calc";
 import { classicHome, rate, status, syncNow, toast, toggleClassicHome, usd } from "./store";
 import { applyTheme, PALETTES, savedTheme, varsOf } from "./themes";
@@ -26,7 +26,7 @@ function Connection() {
     setCfg(d);
     setUri(d.uri ?? "");
   };
-  onMount(load);
+  onSettled(() => void load());
   const edited = () => uri().trim() !== (cfg()?.uri ?? "");
   const test = async () => {
     setBusy("test");
@@ -63,15 +63,15 @@ function Connection() {
         <input
           type="text"
           class="num uri"
-          spellcheck={false}
-          readOnly={!show()}
+          spellcheck="false"
+          readonly={!show()}
           value={show() ? uri() : c.maskUri(uri())}
           onInput={(e) => setUri(e.currentTarget.value)}
           onFocus={() => !show() && setShow(true)}
           placeholder="mongodb+srv://<usuario>:<contraseña>@<cluster>.mongodb.net/"
           aria-label="URI de Mongo"
         />
-        <button type="button" class="btn eye" classList={{ on: show() }} title={show() ? "Ocultar la contraseña" : "Ver y editar la URI"} onClick={() => setShow(!show())}>
+        <button type="button" class={["btn eye", { on: show() }]} title={show() ? "Ocultar la contraseña" : "Ver y editar la URI"} onClick={() => setShow(!show())}>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
             <path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z" />
             <circle cx="8" cy="8" r="2.2" />
@@ -88,7 +88,7 @@ function Connection() {
       </div>
       <Show when={result()}>
         {(r) => (
-          <p class="probe" classList={{ ok: r().ok, bad: !r().ok }}>
+          <p class={["probe", { ok: r().ok, bad: !r().ok }]}>
             {r().ok ? (r().ms !== null ? `Conexión OK · ${r().ms} ms` : "Listo") : `No conecta: ${r().error}`}
           </p>
         )}
@@ -105,7 +105,7 @@ function Connection() {
 export function Settings() {
   const [theme, setTheme] = createSignal(savedTheme());
   const [version, setVersion] = createSignal("");
-  onMount(() => getVersion().then(setVersion).catch(() => setVersion("")));
+  onSettled(() => void getVersion().then(setVersion).catch(() => setVersion("")));
   const pick = (id: string) => {
     setTheme(id);
     applyTheme(id);
@@ -115,8 +115,8 @@ export function Settings() {
       <section class="card settings-block">
         <h3>Pantalla de inicio</h3>
         <div class="seg" role="radiogroup" aria-label="Pantalla de inicio">
-          <button type="button" role="radio" aria-checked={!classicHome()} classList={{ on: !classicHome() }} onClick={() => classicHome() && toggleClassicHome()}>Moderna</button>
-          <button type="button" role="radio" aria-checked={classicHome()} classList={{ on: classicHome() }} onClick={() => !classicHome() && toggleClassicHome()}>Clásica</button>
+          <button type="button" role="radio" aria-checked={!classicHome() ? "true" : "false"} class={{ on: !classicHome() }} onClick={() => classicHome() && toggleClassicHome()}>Moderna</button>
+          <button type="button" role="radio" aria-checked={classicHome() ? "true" : "false"} class={{ on: classicHome() }} onClick={() => !classicHome() && toggleClassicHome()}>Clásica</button>
         </div>
         <small class="muted">
           {classicHome()
@@ -132,7 +132,7 @@ export function Settings() {
             {(t) => {
               const v = varsOf(t);
               return (
-                <button type="button" class="theme" classList={{ on: theme() === t.id }} onClick={() => pick(t.id)} style={{ background: t.bg, color: v.text, "border-color": theme() === t.id ? v["accent-text"] : v.line }}>
+                <button type="button" class={["theme", { on: theme() === t.id }]} onClick={() => pick(t.id)} style={{ background: t.bg, color: v.text, "border-color": theme() === t.id ? v["accent-text"] : v.line }}>
                   <span class="swatches">
                     <i style={{ background: t.card }} />
                     <i style={{ background: t.accent }} />

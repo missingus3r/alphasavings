@@ -8,7 +8,7 @@ import type { Currency, ExpenseFreq } from "./model";
 import {
   addListItem, clearPayment, data, deleteExpense, endExpense, expenseLists, expMonth, removeListItem, saveExpense, setPayment, today, toast, usd,
 } from "./store";
-import { close, open } from "./ui";
+import { atOpen, close, open, plain } from "./ui";
 
 /**
  * Elegir de una lista que se puede editar (tipos o tarjetas): se toca para elegir, «+ Agregar» suma uno y
@@ -42,12 +42,12 @@ function ListPicker(props: { kind: x.ListKind; value?: string; onChange?: (v: st
     <div class="list-pick">
       <div class="chips">
         <Show when={props.onChange && !editing()}>
-          <button type="button" class="chip" classList={{ on: !props.value?.trim() }} onClick={() => pick("")}>{props.none}</button>
+          <button type="button" class={["chip", { on: !props.value?.trim() }]} onClick={() => pick("")}>{props.none}</button>
         </Show>
         <For each={items()}>
           {(v) => (
-            <span class="chip-item" classList={{ editing: editing() }}>
-              <button type="button" class="chip" classList={{ on: !editing() && props.value?.trim().toLowerCase() === v.toLowerCase() }} disabled={editing()} onClick={() => pick(v)}>{v}</button>
+            <span class={["chip-item", { editing: editing() }]}>
+              <button type="button" class={["chip", { on: !editing() && props.value?.trim().toLowerCase() === v.toLowerCase() }]} disabled={editing()} onClick={() => pick(v)}>{v}</button>
               <Show when={editing()}>
                 <button type="button" class="chip-x" title={`Quitar «${v}»`} aria-label={`Quitar «${v}»`} onClick={() => remove(v)}>✕</button>
               </Show>
@@ -93,15 +93,15 @@ export function ExpenseListsDialog() {
 /** Mes y año en español ("AAAA-MM"; vacío si `optional` y se elige «Sin fin»). El control nativo sale en inglés. */
 function MonthPick(props: { value: string; onChange: (v: string) => void; optional?: string }) {
   const parts = () => (x.isMonth(props.value) ? { m: x.monthNum(props.value), y: Number(props.value.slice(0, 4)) } : null);
-  const thisYear = Number(today().slice(0, 4));
+  const thisYear = () => Number(today().slice(0, 4));
   const set = (m: number | null, y: number) => props.onChange(m ? `${y}-${String(m).padStart(2, "0")}` : "");
   return (
     <div class="month-pick">
-      <select value={parts()?.m ?? ""} onChange={(e) => set(e.currentTarget.value ? Number(e.currentTarget.value) : null, parts()?.y ?? thisYear)}>
+      <select value={parts()?.m ?? ""} onChange={(e) => set(e.currentTarget.value ? Number(e.currentTarget.value) : null, parts()?.y ?? thisYear())}>
         <Show when={props.optional}><option value="">{props.optional}</option></Show>
         <For each={x.MONTHS}>{(n, i) => <option value={i() + 1}>{n[0].toUpperCase() + n.slice(1)}</option>}</For>
       </select>
-      <input type="number" min={2000} max={2100} step={1} disabled={!parts()} value={parts()?.y ?? thisYear}
+      <input type="number" min={2000} max={2100} step={1} disabled={!parts()} value={parts()?.y ?? thisYear()}
         onChange={(e) => { const y = Number(e.currentTarget.value); if (y >= 2000 && y <= 2100 && parts()) set(parts()!.m, y); }} />
     </div>
   );
@@ -112,17 +112,22 @@ function MonthChips(props: { value: number[]; onChange: (v: number[]) => void })
   return (
     <div class="chips month-chips">
       <For each={x.MONTHS_SHORT}>
-        {(name, i) => <button type="button" class="chip" classList={{ on: props.value.includes(i() + 1) }} onClick={() => toggle(i() + 1)}>{name}</button>}
+        {(name, i) => <button type="button" class={["chip", { on: props.value.includes(i() + 1) }]} onClick={() => toggle(i() + 1)}>{name}</button>}
       </For>
     </div>
   );
 }
 
 export function ExpenseDialog(props: { id: string | null }) {
-  const old = props.id ? data.expenses?.find((e) => e.id === props.id && !e.deleted) : undefined;
-  const thisMonth = x.monthOf(today());
+  // Foto al abrir (copia plana): el gasto como estaba, el mes de hoy, el que se mira y si existe el tipo «Servicios».
+  const { old, thisMonth, viewed, services } = atOpen(() => ({
+    old: plain(props.id ? data.expenses?.find((e) => e.id === props.id && !e.deleted) : undefined),
+    thisMonth: x.monthOf(today()),
+    viewed: expMonth(),
+    services: expenseLists().categories.includes("Servicios"),
+  }));
   const [name, setName] = createSignal(old?.name ?? "");
-  const [category, setCategory] = createSignal(old?.category ?? (expenseLists().categories.includes("Servicios") ? "Servicios" : ""));
+  const [category, setCategory] = createSignal(old?.category ?? (services ? "Servicios" : ""));
   const [amountTxt, setAmountTxt] = createSignal(old ? c.number(old.amount) : "");
   const [cur, setCur] = createSignal<Currency>(old?.currency ?? "UYU");
   const [approx, setApprox] = createSignal(old?.approx ?? false);
@@ -131,8 +136,8 @@ export function ExpenseDialog(props: { id: string | null }) {
   const [day, setDay] = createSignal(old?.day ?? "");
   const [freq, setFreq] = createSignal<ExpenseFreq>(old?.freq ?? "MONTHLY");
   const [allMonths, setAllMonths] = createSignal(old ? old.freq !== "MONTHLY" || !old.months.length : true);
-  const [months, setMonths] = createSignal<number[]>(old?.months?.length ? [...old.months] : [x.monthNum(expMonth())]);
-  const [from, setFrom] = createSignal(old?.from || expMonth());
+  const [months, setMonths] = createSignal<number[]>(old?.months?.length ? [...old.months] : [x.monthNum(viewed)]);
+  const [from, setFrom] = createSignal(old?.from || viewed);
   const [until, setUntil] = createSignal(old?.until ?? "");
   const [priceFrom, setPriceFrom] = createSignal(thisMonth);
   const [note, setNote] = createSignal(old?.note ?? "");
@@ -240,13 +245,18 @@ const STATE_LABEL: Record<x.EntryState, string> = {
 
 /** Un gasto en un mes: marcar pagado (con el monto real), que no se pagó, o volver a lo previsto. */
 export function ExpenseMonthDialog(props: { id: string; month: string }) {
-  const e = data.expenses?.find((y) => y.id === props.id && !y.deleted);
+  const e = atOpen(() => data.expenses?.find((y) => y.id === props.id && !y.deleted));
   if (!e) return <Modal title="Gasto">El gasto ya no existe.</Modal>;
   const entry = createMemo(() => x.entryOf(data, e, props.month, today()));
-  const start = entry();
-  const [amountTxt, setAmountTxt] = createSignal(c.number(start.state === "skipped" ? start.expected.amount : start.amount));
-  const [cur, setCur] = createSignal<Currency>(start.state === "skipped" ? start.expected.currency : start.currency);
-  const [note, setNote] = createSignal(start.payment?.note ?? "");
+  // Foto al abrir: los campos arrancan con lo marcado (o lo previsto) en ese mes.
+  const start = atOpen(() => {
+    const s = entry();
+    const skipped = s.state === "skipped";
+    return { amount: skipped ? s.expected.amount : s.amount, currency: skipped ? s.expected.currency : s.currency, note: s.payment?.note ?? "" };
+  });
+  const [amountTxt, setAmountTxt] = createSignal(c.number(start.amount));
+  const [cur, setCur] = createSignal<Currency>(start.currency);
+  const [note, setNote] = createSignal(start.note);
   const [err, setErr] = createSignal("");
   const pay = async () => {
     const a = c.parseAmount(amountTxt());

@@ -1,6 +1,7 @@
 // Pantalla Ahorros «clásica»: la de la 0.2.0, igual al celular (tarjetas). Se elige en Ajustes;
 // la moderna está en Home.tsx. Los ayudantes compartidos (montos, monedas, íconos) vienen de ahí.
-import { createMemo, For, type JSX, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
 import { BankHead, Both, ClosedSection, copy, CurrencyTag, ExpiredButton, Icon, isExpired, KindLegend, money, signed, StockLines } from "./Home";
 import type { Account, Currency, Goal } from "./model";
@@ -107,7 +108,7 @@ function GoalCard(props: { g: Goal; priority: number }) {
     return a ? ` · solo ${a.bank}` : " · cuenta borrada";
   };
   return (
-    <article class="card goal" classList={{ reached: st().reached, overdue: st().overdue }} onClick={() => open({ type: "goal", id: props.g.id })} title="Tocá para editar">
+    <article class={["card goal", { reached: st().reached, overdue: st().overdue }]} onClick={() => open({ type: "goal", id: props.g.id })} title="Tocá para editar">
       <header>
         <span class="prio">#{props.priority}</span>
         <b class="grow ellipsis">{props.g.name || "Meta"}</b>
@@ -116,7 +117,7 @@ function GoalCard(props: { g: Goal; priority: number }) {
       <div class="goal-target">
         <Both v={props.g.target} cur={props.g.currency} />
         <Show when={props.g.percent != null}><small class="accent-text">Recibe el {c.number(props.g.percent!)} % de los ahorros</small></Show>
-        <small classList={{ down: st().overdue }}>Para el {c.dateLabel(props.g.deadline)} · {c.timeLeft(st().daysLeft)}{scope()}</small>
+        <small class={{ down: st().overdue }}>Para el {c.dateLabel(props.g.deadline)} · {c.timeLeft(st().daysLeft)}{scope()}</small>
         <Show when={props.g.note}><small class="goal-note">{props.g.note}</small></Show>
       </div>
       <div class="bar"><i style={{ width: `${st().progress * 100}%` }} /></div>
@@ -182,7 +183,7 @@ function YieldLines(props: { a: Account }) {
       <Show when={props.a.kind === "TERM"} fallback={<span class="tag-est" title="Lo que habría rendido hasta hoy según la tasa: no es un ingreso">Ganancia estimada <b class="num">{signed(y().earned, cur())}</b></span>}>
         <span class="tag-est" title="El interés que generó hasta hoy, según la tasa: se suma al capital al extender o cerrar">Interés ganado <b class="num">{signed(y().earned, cur())}</b> · al vencer <b class="num">{signed(y().atEnd ?? 0, cur())}</b></span>
         <Show when={isExpired(props.a)} fallback={
-          <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
+          <small class={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
             Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "sin fecha"}{left() ? ` (${left()})` : ""}
           </small>
         }>
@@ -215,7 +216,7 @@ function AccountCard(props: { a: Account }) {
         <YieldLines a={props.a} />
         <Show when={props.a.kind !== "STOCKS" && last()} fallback={props.a.kind === "STOCKS" ? null : <small class="muted">Sin movimientos</small>}>
           {(l) => (
-            <small classList={{ up: l().movement.amount >= 0, down: l().movement.amount < 0 }}>
+            <small class={{ up: l().movement.amount >= 0, down: l().movement.amount < 0 }}>
               Último: <span class="num">{signed(l().movement.amount, props.a.currency)}</span>
               <Show when={l().pct !== null}> ({c.percent(l().pct!)})</Show> · {shortDate(l().movement.at)}
             </small>
@@ -282,20 +283,18 @@ export function HomeClassic() {
         />
         <Show when={accounts().length} fallback={<p class="empty">Agregá tu primera caja de ahorro, plazo fijo o inversión: banco o billetera, número y moneda.</p>}>
           <KindLegend accounts={accounts()} />
-          <div class="grid" classList={{ "mini-grid": compact() }}>
+          <div class={["grid", { "mini-grid": compact() }]}>
             <For each={c.groupByBank(accounts())}>
-              {(g) => {
-                const one = (a: Account) => (compact() ? <MiniAccountCard a={a} /> : <AccountCard a={a} />);
-                return (
-                  // Cada banco va plegado, aunque tenga una sola cuenta (igual que el celular 0.8.1).
-                  <div class="card bank-card" classList={{ open: bankOpen(g.key) }}>
-                    <BankHead group={g} class="in-card" />
-                    <Show when={bankOpen(g.key)}>
-                      <div class="grid" classList={{ "mini-grid": compact() }}><For each={g.accounts}>{(a) => one(a)}</For></div>
-                    </Show>
-                  </div>
-                );
-              }}
+              {(g) => (
+                // Cada banco va plegado, aunque tenga una sola cuenta (igual que el celular 0.8.1).
+                <div class={["card bank-card", { open: bankOpen(g.key) }]}>
+                  <BankHead group={g} class="in-card" />
+                  <Show when={bankOpen(g.key)}>
+                    {/* Compacto con Show: el callback del For no sigue cambios, así que leer compact() ahí no cambiaba las tarjetas. */}
+                    <div class={["grid", { "mini-grid": compact() }]}><For each={g.accounts}>{(a) => <Show when={compact()} fallback={<AccountCard a={a} />}><MiniAccountCard a={a} /></Show>}</For></div>
+                  </Show>
+                </div>
+              )}
             </For>
           </div>
         </Show>

@@ -1,11 +1,12 @@
 // Pestaña Gastos: los gastos recurrentes con el mismo estilo de libreta que Ahorros. Arriba el total del mes
 // (pasado a pesos y a dólares, y lo de cada moneda por separado) con la franja por tipo; después la lista
 // del mes, todos los gastos, las métricas del año y el histórico mes a mes.
-import { createMemo, createRoot, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createRoot, createSignal, deep, For, Show, snapshot } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
 import * as x from "./expenses";
 import { CurrencyTag, Icon, money } from "./Home";
-import type { Currency } from "./model";
+import type { Currency, Snapshot } from "./model";
 import { data, endedOpen, expFolded, expMonth, rate, setExpMonth, setPayment, toggleEndedOpen, toggleExpFolded, today, usd } from "./store";
 import { open } from "./ui";
 
@@ -23,8 +24,20 @@ const otherOf = (v: number, cur: Currency) => {
   return money(c.convert(v, cur, to, usd()), to);
 };
 
+/**
+ * Los gastos como datos planos, para las cuentas del año y del histórico. Esas cuentas leen cada campo de
+ * cada gasto en cada mes: leídas del store, Solid 2 las suscribe a miles de campos sueltos (aviso HUGE_FAN_IN).
+ * `deep` sigue cada registro con un solo nodo, y `snapshot` da la copia plana sin suscribirse campo por campo.
+ */
+const expData = createRoot(() => createMemo((): Snapshot => {
+  deep(data.expenses);
+  deep(data.payments);
+  deep(data.expenseLists);
+  return snapshot(data);
+}));
+
 /** Color de un tipo: su lugar fijo en la paleta, o gris («Otros»). */
-const slots = createRoot(() => createMemo(() => x.categorySlots(data, usd())));
+const slots = createRoot(() => createMemo(() => x.categorySlots(expData(), usd())));
 const catColor = (cat: string) => {
   const i = slots().get(cat);
   return i === undefined ? "var(--dim)" : `var(--cat-${i})`;
@@ -41,7 +54,7 @@ function Head(props: { title: string; note?: string; fold?: string; children?: J
       <Show when={props.fold} fallback={<h2>{props.title}</h2>}>
         {(key) => (
           <h2>
-            <button type="button" class="fold-head" aria-expanded={!expFolded(key())} title={expFolded(key()) ? "Mostrar la sección" : "Plegar la sección"} onClick={() => toggleExpFolded(key())}>
+            <button type="button" class="fold-head" aria-expanded={!expFolded(key()) ? "true" : "false"} title={expFolded(key()) ? "Mostrar la sección" : "Plegar la sección"} onClick={() => toggleExpFolded(key())}>
               <Icon d={expFolded(key()) ? PATHS.down : PATHS.up} />
               {props.title}
             </button>
@@ -84,7 +97,7 @@ function Hero(props: { t: x.Totals; year: x.Totals; yearName: string; avg: numbe
         <dt>Gastos en pesos</dt><dd class="num">{money(props.t.uyu, "UYU")}</dd>
         <dt>Gastos en dólares</dt><dd class="num">{money(props.t.usd, "USD")}</dd>
         <dt>Ya pagado</dt><dd class="num up">{money(props.t.paid, "UYU")}</dd>
-        <dt>Falta pagar</dt><dd class="num" classList={{ down: props.t.late > 0.5 }} title="Incluye lo automático que todavía no se cobró">{money(props.t.pending, "UYU")}</dd>
+        <dt>Falta pagar</dt><dd class={["num", { down: props.t.late > 0.5 }]} title="Incluye lo automático que todavía no se cobró">{money(props.t.pending, "UYU")}</dd>
         <dt>En {props.yearName}</dt><dd class="num">{money(props.year.inUYU, "UYU")}</dd>
         <dt>Promedio por mes</dt><dd class="num" title="Entre los meses del año que tienen gastos">{money(props.avg, "UYU")}</dd>
         <dt>Dólar</dt>
@@ -93,19 +106,19 @@ function Hero(props: { t: x.Totals; year: x.Totals; yearName: string; avg: numbe
       <div class="hero-band">
         <Show when={props.t.inUYU > 0.5}>
           <div class="band" role="img" aria-label="Gastos del mes por tipo">
-            <For each={cats()}>
-              {(s) => <i style={{ "flex-grow": s.value, background: catColor(s.key), opacity: props.filter && props.filter !== s.key ? 0.25 : 1 }} title={`${s.key}: ${money(s.value, "UYU")} (${Math.round(s.share * 100)} %)`} />}
+            <For each={cats()} keyed={(s) => s.key}>
+              {(s) => <i style={{ "flex-grow": s().value, background: catColor(s().key), opacity: props.filter && props.filter !== s().key ? 0.25 : 1 }} title={`${s().key}: ${money(s().value, "UYU")} (${Math.round(s().share * 100)} %)`} />}
             </For>
           </div>
           <ul class="legend">
-            <For each={cats()}>
+            <For each={cats()} keyed={(s) => s.key}>
               {(s) => (
                 <li>
-                  <button type="button" class="legend-item" classList={{ dimmed: !!props.filter && props.filter !== s.key }} title={props.filter === s.key ? "Mostrar todos" : `Ver solo ${s.key}`} onClick={() => props.onFilter(props.filter === s.key ? null : s.key)}>
-                    <Swatch cat={s.key} />
-                    <span class="legend-label">{s.key}</span>
-                    <b class="num">{money(s.value, "UYU")}</b>
-                    <span class="legend-pct num">{Math.round(s.share * 100)} %</span>
+                  <button type="button" class={["legend-item", { dimmed: !!props.filter && props.filter !== s().key }]} title={props.filter === s().key ? "Mostrar todos" : `Ver solo ${s().key}`} onClick={() => props.onFilter(props.filter === s().key ? null : s().key)}>
+                    <Swatch cat={s().key} />
+                    <span class="legend-label">{s().key}</span>
+                    <b class="num">{money(s().value, "UYU")}</b>
+                    <span class="legend-pct num">{Math.round(s().share * 100)} %</span>
                   </button>
                 </li>
               )}
@@ -155,8 +168,8 @@ function EntryRow(props: { e: x.Entry }) {
   const differs = () => props.e.state === "paid" && (props.e.amount !== props.e.expected.amount || props.e.currency !== props.e.expected.currency);
   const openIt = () => open({ type: "expenseMonth", id: ex().id, month: props.e.month });
   return (
-    <div class="exp-row" classList={{ skipped: props.e.state === "skipped" }} style={{ "--cat": catColor(x.categoryOf(ex())) }} role="button" tabIndex={0} title="Marcar pagado, cambiar el monto de este mes o editar" onClick={openIt} onKeyDown={(ev) => ev.target === ev.currentTarget && ev.key === "Enter" && openIt()}>
-      <span class="exp-day num" classList={{ "no-day": x.dueDay(ex().day) === null }} title={ex().day ? `Día ${ex().day}` : "Sin día fijo"}>
+    <div class={["exp-row", { skipped: props.e.state === "skipped" }]} style={{ "--cat": catColor(x.categoryOf(ex())) }} role="button" tabindex={0} title="Marcar pagado, cambiar el monto de este mes o editar" onClick={openIt} onKeyDown={(ev) => ev.target === ev.currentTarget && ev.key === "Enter" && openIt()}>
+      <span class={["exp-day num", { "no-day": x.dueDay(ex().day) === null }]} title={ex().day ? `Día ${ex().day}` : "Sin día fijo"}>
         {x.dueDay(ex().day) ?? "—"}
         <Show when={/\D/.test(ex().day.trim())}><small>{ex().day}</small></Show>
       </span>
@@ -166,7 +179,7 @@ function EntryRow(props: { e: x.Entry }) {
       </span>
       <span class="exp-how">
         <b>{ex().auto ? "Automático" : "Manual"}</b>
-        <small classList={{ dim: !ex().paidWith }}>{x.paidWithOf(ex())}</small>
+        <small class={{ dim: !ex().paidWith }}>{x.paidWithOf(ex())}</small>
       </span>
       <span class="exp-amount">
         <span class="row"><CurrencyTag cur={props.e.currency} /><b class="num">{amountOf(props.e.amount, props.e.currency, ex().approx && props.e.state !== "paid")}</b></span>
@@ -186,8 +199,8 @@ function ExpenseRow(props: { id: string }) {
   const month = () => x.monthOf(today());
   const notYet = () => x.isMonth(e().from) && e().from > month();
   return (
-    <button type="button" class="exp-row exp-def" classList={{ ended: x.isEnded(e(), month()) }} style={{ "--cat": catColor(x.categoryOf(e())) }} title="Editar el gasto" onClick={() => open({ type: "expense", id: e().id })}>
-      <span class="exp-day num" classList={{ "no-day": x.dueDay(e().day) === null }}>{x.dueDay(e().day) ?? "—"}</span>
+    <button type="button" class={["exp-row exp-def", { ended: x.isEnded(e(), month()) }]} style={{ "--cat": catColor(x.categoryOf(e())) }} title="Editar el gasto" onClick={() => open({ type: "expense", id: e().id })}>
+      <span class={["exp-day num", { "no-day": x.dueDay(e().day) === null }]}>{x.dueDay(e().day) ?? "—"}</span>
       <span class="exp-name">
         <b>{e().name}</b>
         <small>
@@ -199,7 +212,7 @@ function ExpenseRow(props: { id: string }) {
       </span>
       <span class="exp-how">
         <b>{e().auto ? "Automático" : "Manual"}</b>
-        <small classList={{ dim: !e().paidWith }}>{x.paidWithOf(e())}</small>
+        <small class={{ dim: !e().paidWith }}>{x.paidWithOf(e())}</small>
       </span>
       <span class="exp-amount">
         <span class="row"><CurrencyTag cur={e().currency} /><b class="num">{amountOf(e().amount, e().currency, e().approx)}</b></span>
@@ -237,7 +250,7 @@ function AllExpenses() {
         <For each={groups()}>
           {([cat, ids]) => (
             <div class="exp-group">
-              <button type="button" class="exp-group-head" aria-expanded={!expFolded(`cat:${cat}`)} title={expFolded(`cat:${cat}`) ? "Mostrar" : "Plegar"} onClick={() => toggleExpFolded(`cat:${cat}`)}>
+              <button type="button" class="exp-group-head" aria-expanded={!expFolded(`cat:${cat}`) ? "true" : "false"} title={expFolded(`cat:${cat}`) ? "Mostrar" : "Plegar"} onClick={() => toggleExpFolded(`cat:${cat}`)}>
                 <Icon d={expFolded(`cat:${cat}`) ? PATHS.down : PATHS.up} size={18} /><Swatch cat={cat} /><b>{cat}</b><span class="muted">{ids.length}</span><span class="grow" /><span class="num muted">{money(perMonth(ids), "UYU")} por mes</span>
               </button>
               <Show when={!expFolded(`cat:${cat}`)}><div class="rows"><For each={ids}>{(id) => <ExpenseRow id={id} />}</For></div></Show>
@@ -246,7 +259,7 @@ function AllExpenses() {
         </For>
         <Show when={ended().length}>
           <div class="closed">
-            <button type="button" class="closed-head" aria-expanded={endedOpen()} onClick={toggleEndedOpen}>
+            <button type="button" class="closed-head" aria-expanded={endedOpen() ? "true" : "false"} onClick={toggleEndedOpen}>
               <Icon d={endedOpen() ? PATHS.up : PATHS.down} />
               <span>Dados de baja ({ended().length})</span>
             </button>
@@ -279,8 +292,7 @@ function YearChart(props: { rows: x.MonthRow[] }) {
           {(r, i) => (
             <button
               type="button"
-              class="bar-col"
-              classList={{ sel: r.month === expMonth(), future: r.month > now() }}
+              class={["bar-col", { sel: r.month === expMonth(), future: r.month > now() }]}
               onMouseEnter={() => setHover(i())}
               onFocus={() => setHover(i())}
               onBlur={() => setHover(null)}
@@ -316,13 +328,13 @@ function ShareList(props: { title: string; items: x.Share[]; color?: (k: string)
   return (
     <div class="share">
       <h4>{props.title}</h4>
-      <For each={props.items} fallback={<p class="empty">Nada en este período.</p>}>
+      <For each={props.items} keyed={(s) => s.key} fallback={<p class="empty">Nada en este período.</p>}>
         {(s) => (
           <div class="share-row">
-            <span class="share-name"><Show when={props.color}><i class="swatch" style={{ background: props.color!(s.key) }} /></Show><span class="ellipsis">{s.key}</span><Show when={!props.noCount}><small class="muted">{s.count}</small></Show></span>
-            <span class="share-bar"><i style={{ width: `${s.share * 100}%`, background: props.color ? props.color(s.key) : "var(--accent)" }} /></span>
-            <b class="num">{money(s.value, "UYU")}</b>
-            <span class="num muted share-pct">{Math.round(s.share * 100)} %</span>
+            <span class="share-name"><Show when={props.color}><i class="swatch" style={{ background: props.color!(s().key) }} /></Show><span class="ellipsis">{s().key}</span><Show when={!props.noCount}><small class="muted">{s().count}</small></Show></span>
+            <span class="share-bar"><i style={{ width: `${s().share * 100}%`, background: props.color ? props.color(s().key) : "var(--accent)" }} /></span>
+            <b class="num">{money(s().value, "UYU")}</b>
+            <span class="num muted share-pct">{Math.round(s().share * 100)} %</span>
           </div>
         )}
       </For>
@@ -340,9 +352,9 @@ function Metrics(props: { year: string; rows: x.MonthRow[]; yearList: x.Entry[];
   return (
     <section class="ledger">
       <Head title={`Métricas de ${props.year}`} fold="metrics" note="todo pasado a pesos al dólar de hoy">
-        <div class="seg period-seg" classList={{ hide: expFolded("metrics") }}>
-          <button type="button" classList={{ on: period() === "month" }} onClick={() => setPeriod("month")}>{x.monthLabel(expMonth())}</button>
-          <button type="button" classList={{ on: period() === "year" }} onClick={() => setPeriod("year")}>Todo {props.year}</button>
+        <div class={["seg period-seg", { hide: expFolded("metrics") }]}>
+          <button type="button" class={{ on: period() === "month" }} onClick={() => setPeriod("month")}>{x.monthLabel(expMonth())}</button>
+          <button type="button" class={{ on: period() === "year" }} onClick={() => setPeriod("year")}>Todo {props.year}</button>
         </div>
       </Head>
       <Show when={!expFolded("metrics")}>
@@ -373,11 +385,11 @@ function Metrics(props: { year: string; rows: x.MonthRow[]; yearList: x.Entry[];
 
 function HistoryTable() {
   const rows = createMemo(() => {
-    const first = x.firstMonth(data);
+    const first = x.firstMonth(expData());
     if (!first) return [];
     const now = x.monthOf(today());
     const last = expMonth() > now ? expMonth() : now;
-    return x.history(data, first, last, today(), usd()).reverse();
+    return x.history(expData(), first, last, today(), usd()).reverse();
   });
   return (
     <section class="ledger">
@@ -390,14 +402,14 @@ function HistoryTable() {
           </div>
           <For each={rows()}>
             {(r) => (
-              <button type="button" class="hist-tr" role="row" classList={{ sel: r.month === expMonth(), future: r.month > x.monthOf(today()) }} onClick={() => { setExpMonth(r.month); document.querySelector(".main")?.scrollTo({ top: 0, behavior: "smooth" }); }}>
+              <button type="button" class={["hist-tr", { sel: r.month === expMonth(), future: r.month > x.monthOf(today()) }]} role="row" onClick={() => { setExpMonth(r.month); document.querySelector(".main")?.scrollTo({ top: 0, behavior: "smooth" }); }}>
                 <span class="hist-month">{x.monthLabel(r.month)}</span>
                 <span class="num">{money(r.totals.uyu, "UYU")}</span>
                 <span class="num">{money(r.totals.usd, "USD")}</span>
                 <b class="num">{money(r.totals.inUYU, "UYU")}</b>
                 <span class="num">{money(r.totals.inUSD, "USD")}</span>
                 <span class="num up">{money(r.totals.paid, "UYU")}</span>
-                <span class="num" classList={{ down: r.totals.late > 0.5 }}>{money(r.totals.pending, "UYU")}</span>
+                <span class={["num", { down: r.totals.late > 0.5 }]}>{money(r.totals.pending, "UYU")}</span>
               </button>
             )}
           </For>
@@ -412,10 +424,10 @@ export function Expenses() {
   const [cat, setCat] = createSignal<string | null>(null);
   const [filter, setFilter] = createSignal<Filter>("all");
   const year = () => expMonth().slice(0, 4);
-  const list = createMemo(() => x.entries(data, expMonth(), today()));
+  const list = createMemo(() => x.entries(expData(), expMonth(), today()));
   const t = createMemo(() => x.totals(list(), usd()));
-  const rows = createMemo(() => x.history(data, `${year()}-01`, `${year()}-12`, today(), usd()));
-  const yearList = createMemo(() => x.entriesBetween(data, `${year()}-01`, `${year()}-12`, today()));
+  const rows = createMemo(() => x.history(expData(), `${year()}-01`, `${year()}-12`, today(), usd()));
+  const yearList = createMemo(() => x.entriesBetween(expData(), `${year()}-01`, `${year()}-12`, today()));
   const yt = createMemo(() => x.totals(yearList(), usd()));
   /** Meses del año con gastos: el promedio se saca entre esos (si se empezó a cargar en diciembre, no divide entre 12). */
   const usedMonths = () => Math.max(1, rows().filter((r) => r.totals.count > 0).length);
@@ -434,16 +446,16 @@ export function Expenses() {
       <section class="ledger">
         <Head title={x.monthLabel(expMonth()).replace(/^./, (l) => l.toUpperCase())} fold="month" note={list().length ? `${list().length} gastos${pendingCount() ? `, ${pendingCount()} para pagar a mano` : ""}` : undefined}>
           <Show when={cat()}><button type="button" class="chip on" title="Mostrar todos los tipos" onClick={() => setCat(null)}>{cat()} ✕</button></Show>
-          <div class="seg filter-seg" classList={{ hide: expFolded("month") }}>
+          <div class={["seg filter-seg", { hide: expFolded("month") }]}>
             <For each={[["all", "Todos"], ["pending", "Falta pagar"], ["auto", "Automáticos"], ["manual", "Manuales"]] as [Filter, string][]}>
-              {([v, l]) => <button type="button" classList={{ on: filter() === v }} onClick={() => setFilter(v)}>{l}</button>}
+              {([v, l]) => <button type="button" class={{ on: filter() === v }} onClick={() => setFilter(v)}>{l}</button>}
             </For>
           </div>
           <button type="button" class="btn add" onClick={() => open({ type: "expense", id: null })}>Nuevo gasto</button>
         </Head>
         <Show when={!expFolded("month")}>
         <Show when={list().length} fallback={<p class="ledger-empty">No hay gastos en {x.monthLabel(expMonth())}.</p>}>
-          <div class="rows"><For each={shown()} fallback={<p class="ledger-empty">Ninguno con ese filtro.</p>}>{(e) => <EntryRow e={e} />}</For></div>
+          <div class="rows"><For each={shown()} keyed={(e) => e.expense.id} fallback={<p class="ledger-empty">Ninguno con ese filtro.</p>}>{(e) => <EntryRow e={e()} />}</For></div>
         </Show>
         </Show>
       </section>

@@ -1,7 +1,8 @@
 // Pantalla Ahorros del escritorio. Identidad propia (no copia al celular): una libreta contable.
 // Lo memorable es la franja: todo lo ahorrado en una banda que muestra qué parte es fondo de
 // emergencia, qué parte le toca a cada meta y qué queda libre. El resto son filas alineadas.
-import { createMemo, createRoot, For, type JSX, Show } from "solid-js";
+import { createMemo, createRoot, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL, SYMBOL } from "./model";
@@ -200,7 +201,7 @@ function GoalRow(props: { g: Goal; priority: number; folded: boolean }) {
     return a ? `Solo cuenta ${a.bank}` : "Su cuenta se borró";
   };
   return (
-    <button type="button" class="goal-row" classList={{ reached: st().reached, overdue: st().overdue, folded: props.folded }} onClick={() => open({ type: "goal", id: props.g.id })} title="Editar la meta">
+    <button type="button" class={["goal-row", { reached: st().reached, overdue: st().overdue, folded: props.folded }]} onClick={() => open({ type: "goal", id: props.g.id })} title="Editar la meta">
       <span class="goal-prio num">{props.priority}</span>
       <span class="goal-name">
         <b>{props.g.name || "Meta"}</b>
@@ -273,7 +274,7 @@ export function ClosedSection() {
   return (
     <Show when={list().length}>
       <div class="closed">
-        <button type="button" class="closed-head" aria-expanded={closedOpen()} onClick={toggleClosedOpen}>
+        <button type="button" class="closed-head" aria-expanded={closedOpen() ? "true" : "false"} onClick={toggleClosedOpen}>
           <Icon d={closedOpen() ? PATHS.up : PATHS.down} />
           <span>Cerradas ({list().length})</span>
         </button>
@@ -307,12 +308,13 @@ export function StockLines(props: { a: Account }) {
       <span class="tag-est" title="Lo que valen hoy menos lo que se pagó">Ganancia <b class="num">{signed(y().earned, cur())}</b>
         <Show when={y().capital > 0}> ({c.percent((y().earned / y().capital) * 100)})</Show></span>
       <For each={props.a.holdings ?? []}>{(h) => {
-        const gain = (h.value || 0) - (h.invested || 0);
-        const live = !!h.ticker && (h.shares ?? 0) > 0;
+        // Funciones y no valores: el celular actualiza `value` con el precio en vivo y la fila sigue siendo la misma.
+        const gain = () => (h.value || 0) - (h.invested || 0);
+        const live = () => !!h.ticker && (h.shares ?? 0) > 0;
         return (
-          <small classList={{ up: gain >= 0, down: gain < 0 }} title={live ? "El celular lo actualiza con el precio en vivo" : "Se actualiza a mano"}>
-            {h.name}{live ? ` · ${c.number(h.shares!)} acc. · en vivo` : ""} · <span class="num">{money(h.value || 0, cur())}</span> (<span class="num">{signed(gain, cur())}</span>
-            <Show when={(h.invested || 0) > 0}>, {c.percent((gain / h.invested) * 100)}</Show>)
+          <small class={{ up: gain() >= 0, down: gain() < 0 }} title={live() ? "El celular lo actualiza con el precio en vivo" : "Se actualiza a mano"}>
+            {h.name}{live() ? ` · ${c.number(h.shares!)} acc. · en vivo` : ""} · <span class="num">{money(h.value || 0, cur())}</span> (<span class="num">{signed(gain(), cur())}</span>
+            <Show when={(h.invested || 0) > 0}>, {c.percent((gain() / h.invested) * 100)}</Show>)
           </small>
         );
       }}</For>
@@ -324,7 +326,7 @@ export function StockLines(props: { a: Account }) {
 export function BankHead(props: { group: c.BankGroup; class?: string }) {
   const expired = () => props.group.accounts.some(isExpired);
   return (
-    <button type="button" class={`bank-head ${props.class ?? ""}`} aria-expanded={bankOpen(props.group.key)} onClick={() => toggleBank(props.group.key)}>
+    <button type="button" class={`bank-head ${props.class ?? ""}`} aria-expanded={bankOpen(props.group.key) ? "true" : "false"} onClick={() => toggleBank(props.group.key)}>
       <Icon d={bankOpen(props.group.key) ? PATHS.up : PATHS.down} />
       <b class="bank-name">{props.group.bank || "Sin banco"}</b>
       <span class="muted">{props.group.accounts.length === 1 ? "1 cuenta" : `${props.group.accounts.length} cuentas`}</span>
@@ -354,7 +356,7 @@ export function YieldLines(props: { a: Account }) {
       <Show when={props.a.kind === "TERM"} fallback={<span class="tag-est" title="Lo que habría rendido hasta hoy según la tasa: no es un ingreso">Ganancia estimada <b class="num">{signed(y().earned, cur())}</b></span>}>
         <span class="tag-est" title="El interés que generó hasta hoy, según la tasa: se suma al capital al extender o cerrar">Interés ganado <b class="num">{signed(y().earned, cur())}</b>, al vencer <b class="num">{signed(y().atEnd ?? 0, cur())}</b></span>
         <Show when={isExpired(props.a)} fallback={
-          <small classList={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
+          <small class={{ "accent-text": (y().daysToEnd ?? 1) <= 0, muted: (y().daysToEnd ?? 1) > 0 }}>
             Vence el {props.a.endDate ? c.dateLabel(props.a.endDate) : "(sin fecha)"}{left() ? `, ${left()}` : ""}
           </small>
         }>
@@ -371,7 +373,7 @@ function AccountRow(props: { a: Account }) {
   const last = () => c.lastChange(props.a.id, data.movements);
   const openDetail = () => open({ type: "detail", id: props.a.id });
   return (
-    <div class={`acct-row kind-${props.a.kind}`} classList={{ compact: compact() }} role="button" tabIndex={0} title="Ver los movimientos" onClick={openDetail} onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openDetail()}>
+    <div class={[`acct-row kind-${props.a.kind}`, { compact: compact() }]} role="button" tabindex={0} title="Ver los movimientos" onClick={openDetail} onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openDetail()}>
       <span class="acct-id">
         <span class="acct-bank"><b>{props.a.bank || "Cuenta"}</b><CurrencyTag cur={props.a.currency} /></span>
         <Show when={!compact()}>
@@ -390,7 +392,7 @@ function AccountRow(props: { a: Account }) {
           <YieldLines a={props.a} />
           <Show when={props.a.kind !== "STOCKS"}><Show when={last()} fallback={<small class="muted">Sin movimientos todavía</small>}>
             {(l) => (
-              <small classList={{ up: l().movement.amount >= 0, down: l().movement.amount < 0 }}>
+              <small class={{ up: l().movement.amount >= 0, down: l().movement.amount < 0 }}>
                 Último: <span class="num">{signed(l().movement.amount, props.a.currency)}</span>
                 <Show when={l().pct !== null}> ({c.percent(l().pct!)})</Show>, el {shortDate(l().movement.at)}
               </small>
@@ -448,14 +450,14 @@ export function Home() {
         />
         <Show when={accounts().length} fallback={<p class="ledger-empty">Agregá tu primera caja de ahorro, plazo fijo o inversión: el banco o la billetera, el número y la moneda.</p>}>
           <KindLegend accounts={accounts()} />
-          <div class="rows" classList={{ "rows-compact": compact() }}>
+          <div class={["rows", { "rows-compact": compact() }]}>
             <For each={c.groupByBank(accounts())}>
               {(g) => (
                 // Cada banco va plegado, aunque tenga una sola cuenta (igual que el celular 0.8.1).
-                <div class="bank-group" classList={{ open: bankOpen(g.key) }}>
+                <div class={["bank-group", { open: bankOpen(g.key) }]}>
                   <BankHead group={g} />
                   <Show when={bankOpen(g.key)}>
-                    <div class="bank-children" classList={{ "rows-compact": compact() }}><For each={g.accounts}>{(a) => <AccountRow a={a} />}</For></div>
+                    <div class={["bank-children", { "rows-compact": compact() }]}><For each={g.accounts}>{(a) => <AccountRow a={a} />}</For></div>
                   </Show>
                 </div>
               )}

@@ -34,13 +34,13 @@ export function TitleBar() {
         AlphaSavings
       </span>
       <nav class="tabs">
-        <button type="button" classList={{ on: page() === "home" }} onClick={() => setPage("home")}>
+        <button type="button" class={{ on: page() === "home" }} onClick={() => setPage("home")}>
           Ahorros
         </button>
-        <button type="button" classList={{ on: page() === "expenses" }} onClick={() => setPage("expenses")}>
+        <button type="button" class={{ on: page() === "expenses" }} onClick={() => setPage("expenses")}>
           Gastos
         </button>
-        <button type="button" classList={{ on: page() === "settings" }} onClick={() => setPage("settings")}>
+        <button type="button" class={{ on: page() === "settings" }} onClick={() => setPage("settings")}>
           Ajustes
         </button>
       </nav>

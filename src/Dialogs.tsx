@@ -1,4 +1,5 @@
-import { createSignal, For, Index, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
 import type { Account, AccountKind, Currency, Holding, MovementKind } from "./model";
 import { BANKS, KIND_LABEL } from "./model";
@@ -7,16 +8,18 @@ import {
   addMovement, closeTerm, config, data, deleteAccount, deleteGoal, deleteMovement, editMovement, extendTerm, reorderAccounts, reorderGoals,
   saveAccount, saveGoal, saveSettings, snooze, snoozed, sortedAccounts, sortedGoals, today, toast, usd,
 } from "./store";
-import { close, dialog, type Dialog, open } from "./ui";
+import { atOpen, close, dialog, type Dialog, open, plain } from "./ui";
 import { ExpenseDialog, ExpenseListsDialog, ExpenseMonthDialog } from "./ExpenseDialogs";
 
 export function Modal(props: { title: string; wide?: boolean; children: JSX.Element; foot?: JSX.Element }) {
   const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-  onMount(() => window.addEventListener("keydown", onKey));
-  onCleanup(() => window.removeEventListener("keydown", onKey));
+  onSettled(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   return (
     <div class="scrim" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div class="modal" classList={{ wide: props.wide }} role="dialog" aria-label={props.title}>
+      <div class={["modal", { wide: props.wide }]} role="dialog" aria-label={props.title}>
         <header>
           <h3>{props.title}</h3>
           <button type="button" class="winbtn" title="Cerrar" onClick={close}>
@@ -35,7 +38,7 @@ export function Seg<T extends string>(props: { value: T; options: [T, string][];
     <div class="seg">
       <For each={props.options}>
         {([v, l]) => (
-          <button type="button" classList={{ on: props.value === v }} onClick={() => props.onChange(v)}>
+          <button type="button" class={{ on: props.value === v }} onClick={() => props.onChange(v)}>
             {l}
           </button>
         )}
@@ -70,14 +73,16 @@ type HoldingDraft = { name: string; invested: string; value: string; ticker: str
 const plusDays = (iso: string, days: number) => c.isoOf(new Date(Date.parse(`${iso}T12:00:00`) + days * 86_400_000));
 
 function AccountDialog(props: { id: string | null }) {
-  const old = props.id ? data.accounts.find((a) => a.id === props.id) : undefined;
+  // Foto al abrir (copia plana): los campos arrancan con esto.
+  const old = atOpen(() => plain(props.id ? data.accounts.find((a) => a.id === props.id) : undefined));
+  const day = atOpen(today);
   const [bank, setBank] = createSignal(old?.bank ?? "");
   const [number, setNumber] = createSignal(old?.number ?? "");
   const [cur, setCur] = createSignal<Currency>(old?.currency ?? "UYU");
   const [kind, setKind] = createSignal<AccountKind>(old?.kind ?? "SAVINGS");
   const [rateTxt, setRateTxt] = createSignal(old?.rate ? c.number(old.rate) : "");
-  const [startDate, setStart] = createSignal(old?.startDate ?? today());
-  const [endDate, setEnd] = createSignal(old?.endDate ?? plusDays(today(), 30));
+  const [startDate, setStart] = createSignal(old?.startDate ?? day);
+  const [endDate, setEnd] = createSignal(old?.endDate ?? plusDays(day, 30));
   // Las inversiones nuevas arrancan con interés simple; las de antes (sin el dato) eran compuestas.
   const [compound, setCompound] = createSignal(old?.kind === "INVEST" ? c.isCompound(old) : false);
   const [holdings, setHoldings] = createSignal<HoldingDraft[]>((old?.holdings ?? []).map((h) => ({
@@ -135,7 +140,7 @@ function AccountDialog(props: { id: string | null }) {
       foot={<><span class="err">{err()}</span><button type="button" class="btn" onClick={close}>Cancelar</button><button type="button" class="btn primary" onClick={save}>Guardar</button></>}
     >
       <div class="chips">
-        <For each={BANKS}>{(b) => <button type="button" class="chip" classList={{ on: bank() === b }} onClick={() => setBank(b)}>{b}</button>}</For>
+        <For each={BANKS}>{(b) => <button type="button" class={["chip", { on: bank() === b }]} onClick={() => setBank(b)}>{b}</button>}</For>
       </div>
       {field("Banco o billetera", <input type="text" value={bank()} onInput={(e) => setBank(e.currentTarget.value)} placeholder="BROU, Itaú, …" />)}
       {field(kind() === "SAVINGS" ? "Número de caja de ahorro" : kind() === "STOCKS" ? "Cuenta de bolsa o corredor (opcional)" : "Número o referencia (opcional)", <input type="text" value={number()} onInput={(e) => setNumber(e.currentTarget.value)} placeholder="001234567-00001" />)}
@@ -147,7 +152,7 @@ function AccountDialog(props: { id: string | null }) {
         <small class="hint">Acciones: tocá para elegir una o varias.</small>
         <div class="chips">
           <For each={[...STOCKS, ...holdings().filter((h) => !STOCKS.some(([n]) => n.toLowerCase() === h.name.toLowerCase())).map((h) => [h.name, h.ticker] as [string, string | null])]}>
-            {([n, t]) => <button type="button" class="chip" classList={{ on: has(n) }} onClick={() => toggleStock(n, t)}>{n}</button>}
+            {([n, t]) => <button type="button" class={["chip", { on: has(n) }]} onClick={() => toggleStock(n, t)}>{n}</button>}
           </For>
         </div>
         <div class="row2">
@@ -155,23 +160,23 @@ function AccountDialog(props: { id: string | null }) {
           <button type="button" class="btn" disabled={!otherStock().trim() || has(otherStock().trim())}
             onClick={() => { const n = otherStock().trim(); toggleStock(n, TICKER.test(n) ? n : null); setOtherStock(""); }}>Agregar</button>
         </div>
-        {/* Index y no For: con For cada tecla rearmaba la fila (objeto nuevo) y el cursor se iba. */}
-        <Index each={holdings()}>{(h, i) => {
-          // Nombre y símbolo no cambian en la fila: leídos una vez, así escribir un monto no rearma los campos.
-          const name = h().name;
-          const ticker = h().ticker;
+        {/* For por posición (keyed={false}, el Index de Solid 1): con For común cada tecla rearmaba la fila (objeto nuevo) y el cursor se iba. */}
+        <For each={holdings()} keyed={false}>{(h, i) => {
+          // Nombre y símbolo en memos: escribir un monto no los cambia, así no se rearman los campos (ni se va el cursor).
+          const name = createMemo(() => h().name);
+          const ticker = createMemo(() => h().ticker);
           return (
-            <div class={ticker ? "row3" : "row2"}>
-              <Show when={ticker}>
-                {field(`${name} · ${ticker}: cantidad`, <input type="text" inputmode="decimal" value={h().shares} onInput={(e) => setH(i, { shares: e.currentTarget.value })} placeholder="10" />, "El valor lo pone el precio en vivo")}
+            <div class={ticker() ? "row3" : "row2"}>
+              <Show when={ticker()}>
+                {field(`${name()} · ${ticker()}: cantidad`, <input type="text" inputmode="decimal" value={h().shares} onInput={(e) => setH(i, { shares: e.currentTarget.value })} placeholder="10" />, "El valor lo pone el precio en vivo")}
               </Show>
-              {field(ticker ? "Invertido" : `${name}: invertido`, <input type="text" inputmode="decimal" value={h().invested} onInput={(e) => setH(i, { invested: e.currentTarget.value })} placeholder="1.000" />)}
-              <Show when={!ticker}>
+              {field(ticker() ? "Invertido" : `${name()}: invertido`, <input type="text" inputmode="decimal" value={h().invested} onInput={(e) => setH(i, { invested: e.currentTarget.value })} placeholder="1.000" />)}
+              <Show when={!ticker()}>
                 {field("Valor hoy", <input type="text" inputmode="decimal" value={h().value} onInput={(e) => setH(i, { value: e.currentTarget.value })} placeholder="1.100" />)}
               </Show>
             </div>
           );
-        }}</Index>
+        }}</For>
         <small class="hint">Montos en {cur() === "UYU" ? "pesos" : "dólares"}. Las que tienen símbolo toman el valor solas (el celular las actualiza con el precio en vivo); las demás llevan «Valor hoy» a mano.</small>
       </Show>
       <Show when={kind() !== "SAVINGS" && kind() !== "STOCKS"}>
@@ -203,18 +208,23 @@ export function askNextExpired() {
 }
 
 function ExpiredDialog(props: { id: string }) {
-  const a = data.accounts.find((x) => x.id === props.id && !x.deleted);
-  if (!a) return <Modal title="Plazo fijo">El plazo fijo ya no existe.</Modal>;
-  const plan = c.extendPlan(a, data.movements, today());
+  // Foto al abrir: el plazo como se ve en el diálogo.
+  const snap = atOpen(() => {
+    const a = plain(data.accounts.find((x) => x.id === props.id && !x.deleted));
+    if (!a) return null;
+    const targets = c.closeTargets(data, a);
+    const firstTarget = targets.preferred?.id ?? targets.options[0]?.id ?? "new";
+    return { a, targets, firstTarget, plan: c.extendPlan(a, data.movements, today()), capital: c.balance(a.id, data.movements) };
+  });
+  if (!snap) return <Modal title="Plazo fijo">El plazo fijo ya no existe.</Modal>;
+  const { a, plan, capital, targets } = snap;
   // El vencimiento que se ve: si al confirmar ya cambió (otro dispositivo), no se hace nada.
   const shownEnd = a.endDate ?? "";
-  const capital = c.balance(a.id, data.movements);
-  const targets = c.closeTargets(data, a);
   const [mode, setMode] = createSignal<"extend" | "close">("extend");
   const [rateTxt, setRateTxt] = createSignal(c.number(a.rate));
   const [end, setEnd] = createSignal(plan.end);
   const [pick, setPick] = createSignal(false);
-  const [target, setTarget] = createSignal<string>(targets.preferred?.id ?? targets.options[0]?.id ?? "new");
+  const [target, setTarget] = createSignal<string>(snap.firstTarget);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal("");
   const label = (x: { bank: string; kind: AccountKind; number: string }) => `${x.bank} · ${KIND_LABEL[x.kind]}${x.number ? ` ${x.number}` : ""}`;
@@ -286,9 +296,11 @@ function ExpiredDialog(props: { id: string }) {
 const MV_LABEL: Record<MovementKind, string> = { IN: "Ingresar", OUT: "Sacar", SET: "Corregir" };
 
 function MovementDialog(props: { accountId: string; kind: MovementKind }) {
-  const a = data.accounts.find((x) => x.id === props.accountId)!;
-  const bal = c.balance(a.id, data.movements);
-  const hasFund = config().emergencyPct > 0;
+  // Foto al abrir: la cuenta, su saldo y si hay fondo de emergencia.
+  const { a, bal, hasFund } = atOpen(() => {
+    const a = plain(data.accounts.find((x) => x.id === props.accountId))!;
+    return { a, bal: c.balance(a.id, data.movements), hasFund: config().emergencyPct > 0 };
+  });
   const [mode, setMode] = createSignal<MovementKind>(props.kind);
   const [amount, setAmount] = createSignal("");
   const [note, setNote] = createSignal("");
@@ -329,7 +341,7 @@ function MovementDialog(props: { accountId: string; kind: MovementKind }) {
             when={mode() !== "SET"}
             fallback={<b class="muted">Corrección de {c.signedMoney(delta()!, a.currency)}</b>}
           >
-            <b classList={{ up: delta()! >= 0, down: delta()! < 0 }}>
+            <b class={{ up: delta()! >= 0, down: delta()! < 0 }}>
               {c.signedMoney(delta()!, a.currency)}
               <Show when={Math.abs(bal) >= 0.005}> ({c.percent((delta()! / bal) * 100)})</Show>
             </b>
@@ -345,8 +357,9 @@ const KIND_ROW: Record<MovementKind, string> = { IN: "Ingreso", OUT: "Retiro", S
 
 /** Corrige un movimiento ya cargado: cambia el monto o la nota sin sumar otro movimiento. */
 function EditMovementDialog(props: { accountId: string; movementId: string }) {
-  const a = data.accounts.find((x) => x.id === props.accountId);
-  const m = data.movements.find((x) => x.id === props.movementId);
+  // Foto al abrir (copias planas): el movimiento como estaba.
+  const a = atOpen(() => plain(data.accounts.find((x) => x.id === props.accountId)));
+  const m = atOpen(() => plain(data.movements.find((x) => x.id === props.movementId)));
   if (!a || !m) return <Modal title="Movimiento">Ya no existe.</Modal>;
   const [amount, setAmount] = createSignal(c.number(Math.abs(m.amount)));
   const [note, setNote] = createSignal(m.note);
@@ -430,16 +443,16 @@ function Detail(props: { id: string }) {
                 <For each={hist()}>
                   {(h) => {
                     const m = h.movement;
-                    const fix = m.kind === "SET";
+                    const fix = () => m.kind === "SET";
                     const sp = () => splits()[m.id];
                     // Transferencias y cuentas cerradas: solo lectura (el otro lado quedaría descuadrado).
                     const ro = () => !c.canEditMovement(m, acc());
                     const edit = () => !ro() && open({ type: "editMovement", accountId: acc().id, movementId: m.id }, self);
                     return (
-                      <div class="hist-row" classList={{ ro: ro() }} role={ro() ? undefined : "button"} tabIndex={ro() ? undefined : 0} title={ro() ? (m.transferId ? "Transferencia: no se cambia" : undefined) : "Corregir el monto o la nota"} onClick={edit} onKeyDown={(e) => e.key === "Enter" && edit()}>
-                        <i class="dot" classList={{ up: !fix && m.amount >= 0, down: !fix && m.amount < 0 }} />
+                      <div class={["hist-row", { ro: ro() }]} role={ro() ? undefined : "button"} tabindex={ro() ? undefined : 0} title={ro() ? (m.transferId ? "Transferencia: no se cambia" : undefined) : "Corregir el monto o la nota"} onClick={edit} onKeyDown={(e) => e.key === "Enter" && edit()}>
+                        <i class={["dot", { up: !fix() && m.amount >= 0, down: !fix() && m.amount < 0 }]} />
                         <span class="hist-main">
-                          <b class="num" classList={{ up: !fix && m.amount >= 0, down: !fix && m.amount < 0, muted: fix }}>
+                          <b class={["num", { up: !fix() && m.amount >= 0, down: !fix() && m.amount < 0, muted: fix() }]}>
                             {signed(m.amount, acc().currency)}
                             <Show when={h.pct !== null}><span class="hist-pct"> {c.percent(h.pct!)}</span></Show>
                           </b>
@@ -470,10 +483,13 @@ function Detail(props: { id: string }) {
 }
 
 function GoalDialog(props: { id: string | null }) {
-  const old = props.id ? data.goals.find((g) => g.id === props.id) : undefined;
-  const count = sortedGoals().length;
+  // Foto al abrir: la meta como estaba, cuántas hay, su prioridad y el % que ya tienen las demás.
+  const { old, count, currentPrio, others } = atOpen(() => {
+    const old = plain(props.id ? data.goals.find((g) => g.id === props.id) : undefined);
+    const goals = sortedGoals();
+    return { old, count: goals.length, currentPrio: old ? goals.findIndex((g) => g.id === old.id) + 1 : goals.length + 1, others: c.assignedPercent(data.goals.filter((g) => g.id !== props.id)) };
+  });
   const maxPrio = old ? count : count + 1;
-  const currentPrio = old ? sortedGoals().findIndex((g) => g.id === old.id) + 1 : maxPrio;
   const sixMonths = () => { const d = new Date(); d.setMonth(d.getMonth() + 6); return c.isoOf(d); };
   const [name, setName] = createSignal(old?.name ?? "");
   const [target, setTarget] = createSignal(old ? c.number(old.target) : "");
@@ -489,7 +505,6 @@ function GoalDialog(props: { id: string | null }) {
     const v = c.parseAmount(pctTxt());
     return v !== null && v >= 0 && v <= 100 ? v : undefined; // undefined = mal escrito
   };
-  const others = c.assignedPercent(data.goals.filter((g) => g.id !== props.id));
   const save = async () => {
     const t = c.parseAmount(target());
     const p = Number(prio());
@@ -539,7 +554,7 @@ function GoalDialog(props: { id: string | null }) {
           </>
         }
       >
-        <small classList={{ down: others + (pct() as number) > 100.005, muted: others + (pct() as number) <= 100.005 }}>
+        <small class={{ down: others + (pct() as number) > 100.005, muted: others + (pct() as number) <= 100.005 }}>
           Le tocan {money((c.available(data, cur(), usd(), today(), config().emergencyPct, config().floorPct) * (pct() as number)) / 100, cur())} de lo que tenés hoy · entre todas las metas: {c.number(others + (pct() as number))} %
         </small>
       </Show>
@@ -550,7 +565,7 @@ function GoalDialog(props: { id: string | null }) {
 
 /** Porcentaje del total que se aparta como fondo de emergencia, y su piso. */
 function EmergencyDialog() {
-  const cfg = config();
+  const cfg = atOpen(() => plain(config())!);
   const [pctTxt, setPctTxt] = createSignal(cfg.emergencyPct > 0 ? c.number(cfg.emergencyPct) : "");
   const [floorTxt, setFloorTxt] = createSignal(c.number(cfg.floorPct));
   const [err, setErr] = createSignal("");
@@ -572,7 +587,7 @@ function EmergencyDialog() {
       <p class="muted">Qué parte de tus ahorros queda apartada para emergencias. Se sincroniza con el celular.</p>
       {field("Porcentaje (%)", <input type="text" inputmode="decimal" autofocus value={pctTxt()} onInput={(e) => setPctTxt(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} placeholder="0" />)}
       <div class="chips">
-        <For each={[0, 10, 20, 30, 50]}>{(v) => <button type="button" class="chip" classList={{ on: (pct() ?? -1) === v }} onClick={() => setPctTxt(v === 0 ? "" : c.number(v))}>{v} %</button>}</For>
+        <For each={[0, 10, 20, 30, 50]}>{(v) => <button type="button" class={["chip", { on: (pct() ?? -1) === v }]} onClick={() => setPctTxt(v === 0 ? "" : c.number(v))}>{v} %</button>}</For>
       </div>
       <Show when={okPct()}><b class="num">= {money((c.total(data, "UYU", usd(), today()) * pct()!) / 100, "UYU")}</b></Show>
       {field("Piso mínimo (% del fondo)", <input type="text" inputmode="decimal" value={floorTxt()} onInput={(e) => setFloorTxt(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && save()} />)}
@@ -584,7 +599,7 @@ function EmergencyDialog() {
 /** Ordenar arrastrando (o con las flechas). En las metas, el orden es la prioridad. */
 function ReorderDialog(props: { what: "accounts" | "goals" }) {
   const goals = props.what === "goals";
-  const start: [string, string][] = goals ? sortedGoals().map((g) => [g.id, g.name]) : sortedAccounts().map((a) => [a.id, `${a.bank}  ·  ${a.currency}`]);
+  const start: [string, string][] = atOpen(() => (goals ? sortedGoals().map((g) => [g.id, g.name]) : sortedAccounts().map((a) => [a.id, `${a.bank}  ·  ${a.currency}`])));
   const [list, setList] = createSignal(start);
   const [drag, setDrag] = createSignal<string | null>(null);
   const move = (from: number, to: number) => {
@@ -608,9 +623,8 @@ function ReorderDialog(props: { what: "accounts" | "goals" }) {
         <For each={list()}>
           {([id, label], i) => (
             <div
-              class="reorder-row"
-              classList={{ dragging: drag() === id }}
-              draggable={true}
+              class={["reorder-row", { dragging: drag() === id }]}
+              draggable="true"
               onDragStart={(e) => { setDrag(id); e.dataTransfer?.setData("text/plain", id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }}
               onDragEnter={(e) => { e.preventDefault(); const from = list().findIndex(([x]) => x === drag()); if (from >= 0) move(from, i()); }}
               onDragOver={(e) => e.preventDefault()}
@@ -639,11 +653,12 @@ function BankReorderDialog() {
   const DOWN = "M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6 1.41,-1.41z";
   const label = (a: Account) => `${KIND_LABEL[a.kind]} · ${a.currency}${a.number ? ` · ${a.number}` : ""}`;
   // Cada banco con su lista en una señal propia: al mover una cuenta no se rearma el resto (ni se corta el arrastre).
+  // Foto al abrir: los bancos y sus cuentas como estaban.
   const [banks, setBanks] = createSignal(
-    c.groupByBank(sortedAccounts()).map((g) => {
+    atOpen(() => c.groupByBank(sortedAccounts()).map((g) => {
       const [items, setItems] = createSignal<[string, string][]>(g.accounts.map((a) => [a.id, label(a)]));
-      return { key: g.key, bank: g.bank || "Sin banco", first: g.accounts[0], items, setItems };
-    }),
+      return { key: g.key, bank: g.bank || "Sin banco", items, setItems };
+    })),
   );
   type Drag = { level: "bank"; key: string } | { level: "acct"; key: string; id: string };
   const [drag, setDrag] = createSignal<Drag | null>(null);
@@ -669,10 +684,10 @@ function BankReorderDialog() {
           {(b, i) => {
             const many = () => b.items().length > 1;
             return (
-              <div class="reorder-bank" classList={{ dragging: drag()?.level === "bank" && drag()?.key === b.key }}>
+              <div class={["reorder-bank", { dragging: drag()?.level === "bank" && drag()?.key === b.key }]}>
                 <div
                   class="reorder-row"
-                  draggable={true}
+                  draggable="true"
                   onDragStart={(e) => start(e, { level: "bank", key: b.key })}
                   onDragEnter={(e) => { e.preventDefault(); const d = drag(); if (d?.level === "bank") moveBank(banks().findIndex((x) => x.key === d.key), i()); }}
                   onDragOver={(e) => e.preventDefault()}
@@ -689,9 +704,8 @@ function BankReorderDialog() {
                     <For each={b.items()}>
                       {([id, text], j) => (
                         <div
-                          class="reorder-row"
-                          classList={{ dragging: drag()?.level === "acct" && (drag() as { id?: string }).id === id }}
-                          draggable={true}
+                          class={["reorder-row", { dragging: drag()?.level === "acct" && (drag() as { id?: string }).id === id }]}
+                          draggable="true"
                           onDragStart={(e) => start(e, { level: "acct", key: b.key, id })}
                           onDragEnter={(e) => {
                             e.preventDefault();
@@ -734,22 +748,23 @@ function Confirm(props: { text: string; ok: string; run: () => void | Promise<vo
 }
 
 export function Dialogs() {
+  // El diálogo abierto es fijo (keyed): los Match también, así cada diálogo recibe valores planos y no accesores.
   return (
     <Show when={dialog()} keyed>
       {(d) => (
         <Switch>
-          <Match when={d.type === "account" && d}>{(x) => <AccountDialog id={x().id} />}</Match>
-          <Match when={d.type === "movement" && d}>{(x) => <MovementDialog accountId={x().accountId} kind={x().kind} />}</Match>
-          <Match when={d.type === "editMovement" && d}>{(x) => <EditMovementDialog accountId={x().accountId} movementId={x().movementId} />}</Match>
-          <Match when={d.type === "detail" && d}>{(x) => <Detail id={x().id} />}</Match>
-          <Match when={d.type === "goal" && d}>{(x) => <GoalDialog id={x().id} />}</Match>
+          <Match when={d.type === "account" && d} keyed>{(x) => <AccountDialog id={x.id} />}</Match>
+          <Match when={d.type === "movement" && d} keyed>{(x) => <MovementDialog accountId={x.accountId} kind={x.kind} />}</Match>
+          <Match when={d.type === "editMovement" && d} keyed>{(x) => <EditMovementDialog accountId={x.accountId} movementId={x.movementId} />}</Match>
+          <Match when={d.type === "detail" && d} keyed>{(x) => <Detail id={x.id} />}</Match>
+          <Match when={d.type === "goal" && d} keyed>{(x) => <GoalDialog id={x.id} />}</Match>
           <Match when={d.type === "emergency"}><EmergencyDialog /></Match>
-          <Match when={d.type === "expired" && d}>{(x) => <ExpiredDialog id={x().id} />}</Match>
-          <Match when={d.type === "reorder" && d}>{(x) => (x().what === "accounts" ? <BankReorderDialog /> : <ReorderDialog what="goals" />)}</Match>
-          <Match when={d.type === "expense" && d}>{(x) => <ExpenseDialog id={x().id} />}</Match>
-          <Match when={d.type === "expenseMonth" && d}>{(x) => <ExpenseMonthDialog id={x().id} month={x().month} />}</Match>
+          <Match when={d.type === "expired" && d} keyed>{(x) => <ExpiredDialog id={x.id} />}</Match>
+          <Match when={d.type === "reorder" && d} keyed>{(x) => (x.what === "accounts" ? <BankReorderDialog /> : <ReorderDialog what="goals" />)}</Match>
+          <Match when={d.type === "expense" && d} keyed>{(x) => <ExpenseDialog id={x.id} />}</Match>
+          <Match when={d.type === "expenseMonth" && d} keyed>{(x) => <ExpenseMonthDialog id={x.id} month={x.month} />}</Match>
           <Match when={d.type === "expenseLists"}><ExpenseListsDialog /></Match>
-          <Match when={d.type === "confirm" && d}>{(x) => <Confirm text={x().text} ok={x().ok} run={x().run} />}</Match>
+          <Match when={d.type === "confirm" && d} keyed>{(x) => <Confirm text={x.text} ok={x.ok} run={x.run} />}</Match>
         </Switch>
       )}
     </Show>

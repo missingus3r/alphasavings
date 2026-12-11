@@ -1,5 +1,5 @@
-import { createEffect, For, Match, on, Show, Switch } from "solid-js";
-import { render } from "solid-js/web";
+import { createEffect, For, Match, Show, Switch } from "solid-js";
+import { render } from "@solidjs/web";
 import { askNextExpired, Dialogs } from "./Dialogs";
 import { Expenses } from "./ExpensesPage";
 import { Home } from "./Home";
@@ -23,8 +23,15 @@ function App() {
     asked = true;
     setTimeout(() => { if (!dialog()) askNextExpired(); }, 300);
   };
-  createEffect(() => { if (ready() && (status().state === "ok" || status().state === "failed")) askOnce(); });
-  createEffect(on(ready, (r) => { if (r) setTimeout(askOnce, 10_000); }, { defer: true }));
+  createEffect(
+    () => ready() && (status().state === "ok" || status().state === "failed"),
+    (synced) => { if (synced) askOnce(); },
+  );
+  createEffect(
+    () => ready(),
+    (r) => { if (r) setTimeout(askOnce, 10_000); },
+    { defer: true },
+  );
   return (
     <>
       <TitleBar />

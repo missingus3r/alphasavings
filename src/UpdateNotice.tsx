@@ -4,7 +4,7 @@
  * segundos después de abrir) y mientras dure una actualización. La × lo esconde hasta la próxima vez que se abra.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { version } from "../package.json";
 import { IN_PROGRESS, noticeFor, type UpdateStatus } from "./updateStatus";
 
@@ -23,8 +23,10 @@ export function UpdateNotice() {
     setStatus(s);
     if ((s && IN_PROGRESS.has(s.state)) || Date.now() - since < FIRST_MINUTE_MS) timer = setTimeout(poll, POLL_MS);
   };
-  onMount(poll);
-  onCleanup(() => clearTimeout(timer));
+  onSettled(() => {
+    poll();
+    return () => clearTimeout(timer);
+  });
 
   const retry = async () => {
     await invoke("update_retry").catch(() => undefined);
