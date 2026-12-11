@@ -151,7 +151,7 @@ function AccountDialog(props: { id: string | null }) {
           </For>
         </div>
         <div class="row2">
-          {field("Otra acción", <input type="text" value={otherStock()} onInput={(e) => setOtherStock(e.currentTarget.value)} placeholder="AMD, Mercado Libre…" />, "Si escribís el símbolo en mayúsculas (AMD), el celular le pone el precio en vivo")}
+          {field("Otra acción", <input type="text" value={otherStock()} onInput={(e) => setOtherStock(e.currentTarget.value)} placeholder="AMD, Mercado Libre…" />, "Escribí el símbolo en mayúsculas (VOO, AMD) para que el celular le ponga el precio en vivo")}
           <button type="button" class="btn" disabled={!otherStock().trim() || has(otherStock().trim())}
             onClick={() => { const n = otherStock().trim(); toggleStock(n, TICKER.test(n) ? n : null); setOtherStock(""); }}>Agregar</button>
         </div>
