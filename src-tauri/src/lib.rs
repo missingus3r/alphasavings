@@ -3,6 +3,7 @@ pub mod config;
 pub mod core;
 pub mod db;
 pub mod model;
+pub mod updates;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -24,7 +25,10 @@ pub fn run() {
             commands::usd_rate,
             commands::db_config,
             commands::test_connection,
-            commands::save_uri
+            commands::save_uri,
+            updates::update_status,
+            updates::update_retry,
+            updates::update_open_log
         ])
         .setup(|app| {
             // Con otra base (pruebas: ALPHASAVINGS_DB=ahorros_test) la copia local va en una subcarpeta
@@ -48,6 +52,8 @@ pub fn run() {
                 win = win.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"));
             }
             win.build()?;
+            // app-versions: unos segundos después, ¿hay una versión nueva a la que actualizar?
+            updates::start(app.handle().clone());
 
             // Sync al abrir y cada 2 minutos.
             let handle = app.handle().clone();

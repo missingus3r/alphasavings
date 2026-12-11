@@ -1,15 +1,8 @@
 @echo off
-rem Compila AlphaSavings y la instala en %LOCALAPPDATA%\AlphaSavings\versiones\<version> con acceso directo en el escritorio.
+rem Saca una version nueva de AlphaSavings (por defecto sube el parche), la compila, la instala y la publica en app-versions.
+rem   build-release.bat            0.5.0 a 0.5.1
+rem   build-release.bat --minor    0.5.0 a 0.6.0
+rem   build-release.bat --misma    recompila la misma version sin publicar
 cd /d "%~dp0"
-set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
-call npx tauri build --no-bundle || goto :fail
-node scripts\install.mjs || goto :fail
-echo.
-echo Listo.
+node scripts\release.mjs %*
 pause
-exit /b 0
-:fail
-echo.
-echo No se pudo compilar o instalar AlphaSavings. Revisa los mensajes de arriba.
-pause
-exit /b 1

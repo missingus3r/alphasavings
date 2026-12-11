@@ -9,6 +9,7 @@ import { classicHome, data, page, ready, setData, start, status, toasts } from "
 import { applyTheme, savedTheme } from "./themes";
 import { TitleBar } from "./TitleBar";
 import { dialog, setDialog } from "./ui";
+import { UpdateNotice } from "./UpdateNotice";
 import "./styles.css";
 
 applyTheme(savedTheme());
@@ -36,6 +37,7 @@ function App() {
         </Show>
       </main>
       <Dialogs />
+      <UpdateNotice />
       <div class="toasts" aria-live="polite">
         <For each={toasts()}>{(t) => <div class={`toast ${t.kind}`}>{t.text}</div>}</For>
       </div>

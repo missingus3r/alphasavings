@@ -320,6 +320,26 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--text2); font-weight: 600;
 .toast { background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
 .toast.error { background: var(--down); color: #fff; }
 
+/* Aviso de actualización entre PCs (app-versions), abajo a la derecha */
+.update-notice { position: fixed; right: 16px; bottom: 16px; z-index: 25; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  max-width: min(440px, calc(100vw - 32px)); padding: 10px 8px 10px 14px; border-radius: 10px; background: var(--surface2);
+  border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); font-size: 12.5px; color: var(--dim); }
+.update-notice .un-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text2); }
+.update-notice.updating .un-dot { animation: un-pulse 1.4s ease-in-out infinite; }
+.update-notice.installed .un-dot { background: var(--up); }
+.update-notice.blocked .un-dot { background: #f2c14e; }
+.update-notice.failed .un-dot { background: var(--down); }
+.update-notice .un-text { flex: 1 1 220px; min-width: 0; line-height: 1.4; color: var(--text); }
+.update-notice .un-step { color: var(--dim); }
+.update-notice .un-btn, .update-notice .un-close { flex: none; border: 0; background: none; padding: 2px 6px; border-radius: 5px; color: var(--text2); white-space: nowrap; }
+.update-notice .un-close { font-size: 14px; line-height: 1; color: var(--dim); }
+.update-notice .un-btn:hover, .update-notice .un-close:hover { background: var(--line); color: var(--text); }
+.update-notice .un-changes { position: absolute; right: 0; bottom: calc(100% + 8px); width: 380px; max-width: calc(100vw - 32px); max-height: 280px; overflow: auto;
+  padding: 12px 14px; border-radius: 10px; background: var(--surface2); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); color: var(--text2); user-select: text; }
+.update-notice .un-changes-title { font-weight: 600; color: var(--text); margin-bottom: 8px; }
+.update-notice .un-changes ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
+@keyframes un-pulse { 50% { opacity: 0.3; } }
+
 @media (max-width: 640px) {
   .main { padding: 10px; }
   .row2, .row3 { grid-template-columns: 1fr; }

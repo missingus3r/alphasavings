@@ -1,16 +1,23 @@
 #!/usr/bin/env node
-// Installs the freshly built AlphaSavings (Windows) into a per-version folder and points the desktop shortcut there.
+// Installs the freshly built AlphaSavings into a per-version folder.
+// Windows:
 // - Copies alphasavings.exe to %LOCALAPPDATA%\AlphaSavings\versiones\<version>\ (if that version is open, to a folder
 //   next to it with a time stamp).
 // - Creates or updates the "AlphaSavings <version>" desktop shortcut, and any AlphaSavings shortcut pinned to the taskbar.
 // Deletes nothing: earlier versions stay in their folders. Your data lives apart (ahorros.json and config.json in
 // %LOCALAPPDATA%\io.github.missingus3r.alphasavings), so every version opens with it.
 //
+// Linux: copies the AppImage (from <build folder>/bundle/appimage) to ~/.local/share/AlphaSavings/versiones/<version>/
+// and writes its menu entry (~/.local/share/applications/alphasavings.desktop).
+// Both: records where this code lives for app-versions (registerHere), so the app updates itself from then on.
+//
 // Usage: node scripts/install.mjs [--desde <build folder>]   (default src-tauri/target/release)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { registerHere } from "./app-versions.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => {
@@ -22,8 +29,51 @@ const version = JSON.parse(fs.readFileSync(path.join(repo, "src-tauri", "tauri.c
 const EXE = "alphasavings.exe";
 
 if (process.platform !== "win32") {
-  console.error("Este instalador es para Windows.");
-  process.exit(1);
+  installLinux();
+  registerHere(repo);
+  process.exit(0);
+}
+
+function installLinux() {
+  const dir = path.join(from, "bundle", "appimage");
+  const appimage = fs.existsSync(dir) ? fs.readdirSync(dir).find((f) => f.endsWith(".AppImage")) : undefined;
+  if (!appimage) {
+    console.error(`Falta el AppImage en ${dir}. ¿Se compiló? (npx tauri build --bundles appimage,deb)`);
+    process.exit(1);
+  }
+  const share = path.join(os.homedir(), ".local", "share");
+  const dest = path.join(share, "AlphaSavings", "versiones", version);
+  fs.mkdirSync(dest, { recursive: true });
+  const target = path.join(dest, "AlphaSavings.AppImage");
+  // Copy next to it and rename: an AppImage that is running can't be overwritten in place.
+  fs.copyFileSync(path.join(dir, appimage), `${target}.tmp`);
+  fs.chmodSync(`${target}.tmp`, 0o755);
+  fs.renameSync(`${target}.tmp`, target);
+  const icons = path.join(share, "icons", "hicolor", "128x128", "apps");
+  const apps = path.join(share, "applications");
+  fs.mkdirSync(icons, { recursive: true });
+  fs.mkdirSync(apps, { recursive: true });
+  fs.copyFileSync(path.join(repo, "src-tauri", "icons", "128x128.png"), path.join(icons, "alphasavings.png"));
+  fs.writeFileSync(
+    path.join(apps, "alphasavings.desktop"),
+    [
+      "[Desktop Entry]",
+      "Type=Application",
+      "Name=AlphaSavings",
+      "Comment=Ahorros, metas y gastos sincronizados con el celular",
+      `Exec="${target}"`,
+      "Icon=alphasavings",
+      "Categories=Office;Finance;",
+      "Terminal=false",
+      "",
+    ].join("\n"),
+  );
+  try {
+    execFileSync("update-desktop-database", [apps], { stdio: "ignore" });
+  } catch {
+    /* optional */
+  }
+  console.log(`\nAlphaSavings ${version} instalada en ${dest}.`);
 }
 if (!fs.existsSync(path.join(from, EXE))) {
   console.error(`Falta ${EXE} en ${from}. ¿Se compiló? (npx tauri build --no-bundle)`);
@@ -86,4 +136,5 @@ if (fs.existsSync(taskbar)) {
     console.log(`Barra de tareas: ${f} → ${exe}`);
   }
 }
+registerHere(repo);
 console.log(`\nAlphaSavings ${version} instalada en ${dir}.`);
