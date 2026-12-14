@@ -11,6 +11,7 @@ import {
   toggleCompact, toggleEmergencyFolded, toggleGoalsFolded, usd,
 } from "./store";
 import { open } from "./ui";
+import { NoteLine } from "./Note";
 
 // ---- Íconos (los mismos dibujos de Material que usa el celular).
 const PATHS = {
@@ -112,13 +113,13 @@ function GoalCard(props: { g: Goal; priority: number }) {
       <header>
         <span class="prio">#{props.priority}</span>
         <b class="grow ellipsis">{props.g.name || "Meta"}</b>
-        <b class="accent-text">{Math.round(st().progress * 100)} %</b>
+        <b class="accent-text">{Math.trunc(st().progress * 100)} %</b>
       </header>
       <div class="goal-target">
         <Both v={props.g.target} cur={props.g.currency} />
         <Show when={props.g.percent != null}><small class="accent-text">Recibe el {c.number(props.g.percent!)} % de los ahorros</small></Show>
         <small class={{ down: st().overdue }}>Para el {c.dateLabel(props.g.deadline)} · {c.timeLeft(st().daysLeft)}{scope()}</small>
-        <Show when={props.g.note}><small class="goal-note">{props.g.note}</small></Show>
+        <NoteLine text={props.g.note ?? ""} title={`Notas de ${props.g.name || "la meta"}`} edit={{ type: "goal", id: props.g.id }} />
       </div>
       <div class="bar"><i style={{ width: `${st().progress * 100}%` }} /></div>
       <Show when={!st().reached} fallback={<b class="up">¡Meta cumplida! Tenés {money(st().saved, props.g.currency)}</b>}>
@@ -151,7 +152,7 @@ function FoldedGoals(props: { goals: Goal[] }) {
               <span class="row">
                 <b class="accent-text prio-n">#{i() + 1}</b>
                 <b class="grow ellipsis">{g.name}</b>
-                <b class="accent-text">{Math.round(st().progress * 100)} %</b>
+                <b class="accent-text">{Math.trunc(st().progress * 100)} %</b>
               </span>
               <span class="bar thin"><i style={{ width: `${st().progress * 100}%` }} /></span>
             </button>

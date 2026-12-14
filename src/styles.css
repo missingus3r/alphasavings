@@ -20,8 +20,25 @@ input[type="text"], input[type="date"], input[type="number"], input[type="month"
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 textarea { resize: vertical; font: inherit; color: inherit; line-height: 1.4; }
-/* Notas de la meta: como se escribieron (con sus renglones), en gris y en itálica. */
-.goal-note { white-space: pre-line; font-style: italic; color: var(--text2); overflow-wrap: anywhere; }
+/* Notas de metas y gastos: en la fila, un renglón cortado con «…» (al tocarlo abre la nota entera). */
+.note-line { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; color: var(--text2); cursor: pointer; border-radius: 4px; }
+.note-line:hover { color: var(--text); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--accent) 60%, transparent); text-underline-offset: 3px; }
+/* La nota entera en el modal, con su formato. */
+.note-view { display: flex; flex-direction: column; gap: 10px; line-height: 1.55; overflow-wrap: anywhere; user-select: text; cursor: auto; }
+.note-view p, .note-view ul, .note-view ol { margin: 0; }
+.note-view .note-h { font-weight: 700; color: var(--text); line-height: 1.3; }
+.note-view .note-h.h1 { font-size: 20px; }
+.note-view .note-h.h2 { font-size: 17px; }
+.note-view .note-h.h3 { font-size: 15px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.04em; }
+.note-view * + .note-h { margin-top: 8px; }
+.note-view ul, .note-view ol { padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+.note-view li::marker { color: var(--accent-text); }
+.note-view li.d1 { margin-left: 20px; }
+.note-view li.d2 { margin-left: 40px; }
+.note-view li.d3 { margin-left: 60px; }
+.note-view strong { font-weight: 700; color: var(--text); }
+.note-view code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; background: var(--surface2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.note-view hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 select option { background: var(--surface2); }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 3px solid transparent; background-clip: padding-box; }

@@ -10,6 +10,7 @@ import {
 } from "./store";
 import { atOpen, close, dialog, type Dialog, open, plain } from "./ui";
 import { ExpenseDialog, ExpenseListsDialog, ExpenseMonthDialog } from "./ExpenseDialogs";
+import { NoteView } from "./Note";
 
 export function Modal(props: { title: string; wide?: boolean; children: JSX.Element; foot?: JSX.Element }) {
   const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -747,6 +748,19 @@ function Confirm(props: { text: string; ok: string; run: () => void | Promise<vo
   );
 }
 
+/** La nota entera, con su formato; «Editar» va al formulario de la meta o del gasto. */
+function NoteDialog(props: { title: string; text: string; edit: Dialog }) {
+  return (
+    <Modal
+      title={props.title}
+      wide
+      foot={<><button type="button" class="btn" onClick={() => open(props.edit)}>Editar</button><button type="button" class="btn primary" onClick={close}>Cerrar</button></>}
+    >
+      <NoteView text={props.text} />
+    </Modal>
+  );
+}
+
 export function Dialogs() {
   // El diálogo abierto es fijo (keyed): los Match también, así cada diálogo recibe valores planos y no accesores.
   return (
@@ -764,6 +778,7 @@ export function Dialogs() {
           <Match when={d.type === "expense" && d} keyed>{(x) => <ExpenseDialog id={x.id} />}</Match>
           <Match when={d.type === "expenseMonth" && d} keyed>{(x) => <ExpenseMonthDialog id={x.id} month={x.month} />}</Match>
           <Match when={d.type === "expenseLists"}><ExpenseListsDialog /></Match>
+          <Match when={d.type === "note" && d} keyed>{(x) => <NoteDialog title={x.title} text={x.text} edit={x.edit} />}</Match>
           <Match when={d.type === "confirm" && d} keyed>{(x) => <Confirm text={x.text} ok={x.ok} run={x.run} />}</Match>
         </Switch>
       )}

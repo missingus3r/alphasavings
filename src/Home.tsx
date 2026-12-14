@@ -12,6 +12,7 @@ import {
 } from "./store";
 import { onColor } from "./themes";
 import { open } from "./ui";
+import { NoteLine } from "./Note";
 
 export const other = (cur: Currency): Currency => (cur === "UYU" ? "USD" : "UYU");
 
@@ -208,12 +209,12 @@ function GoalRow(props: { g: Goal; priority: number; folded: boolean }) {
         <Show when={!props.folded}>
           <small>Para el {c.dateLabel(props.g.deadline)}, {st().daysLeft < 0 ? c.timeLeft(st().daysLeft) : `en ${c.timeLeft(st().daysLeft)}`}</small>
           <small>{source()}</small>
-          <Show when={props.g.note}><small class="goal-note">{props.g.note}</small></Show>
+          <NoteLine text={props.g.note ?? ""} title={`Notas de ${props.g.name || "la meta"}`} edit={{ type: "goal", id: props.g.id }} />
         </Show>
       </span>
       <span class="goal-progress">
         <span class="meter"><i style={{ width: `${st().progress * 100}%` }} /></span>
-        <b class="num">{Math.round(st().progress * 100)} %</b>
+        <b class="num">{Math.trunc(st().progress * 100)} %</b>
       </span>
       <Show when={!props.folded}>
         <span class="goal-money">

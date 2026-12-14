@@ -14,6 +14,7 @@ export type Dialog =
   | { type: "expense"; id: string | null }
   | { type: "expenseMonth"; id: string; month: string }
   | { type: "expenseLists" }
+  | { type: "note"; title: string; text: string; edit: Dialog }
   | { type: "confirm"; text: string; ok: string; run: () => void | Promise<void> };
 
 export const [dialog, setDialog] = createSignal<Dialog | null>(null);

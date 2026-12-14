@@ -9,6 +9,7 @@ import { CurrencyTag, Icon, money } from "./Home";
 import type { Currency, Snapshot } from "./model";
 import { data, endedOpen, expFolded, expMonth, rate, setExpMonth, setPayment, toggleEndedOpen, toggleExpFolded, today, usd } from "./store";
 import { open } from "./ui";
+import { NoteLine } from "./Note";
 
 const PATHS = {
   prev: "M15.41,7.41L14,6l-6,6 6,6 1.41,-1.41L10.83,12z",
@@ -208,7 +209,7 @@ function ExpenseRow(props: { id: string }) {
           <Show when={notYet()}> · empieza en {x.monthLabel(e().from)}</Show>
           <Show when={x.isMonth(e().until) && e().freq !== "ONCE"}> · hasta {x.monthLabel(e().until!)}</Show>
         </small>
-        <Show when={e().note}><small class="goal-note">{e().note}</small></Show>
+        <NoteLine text={e().note ?? ""} title={`Notas de ${e().name || "el gasto"}`} edit={{ type: "expense", id: e().id }} />
       </span>
       <span class="exp-how">
         <b>{e().auto ? "Automático" : "Manual"}</b>
