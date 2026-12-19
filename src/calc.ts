@@ -508,6 +508,32 @@ export function timeLeft(days: number): string {
   return [m, w].filter(Boolean).join(" y ");
 }
 
+/** Tiempo desde una fecha pasada: «3 meses y 2 semanas», «5 días», «hoy». */
+export function timeSince(fromIso: string, todayIso: string): string | null {
+  const a = dayOf(fromIso);
+  const b = dayOf(todayIso);
+  if (a === null || b === null) return null;
+  const days = b - a;
+  if (days < 0) return null;
+  if (days === 0) return "hoy";
+  return timeLeft(days);
+}
+
+/** «hace 3 meses y 2 semanas» o «hoy». */
+export function agoLabel(fromIso: string, todayIso: string): string {
+  const t = timeSince(fromIso, todayIso);
+  return t === null ? "" : t === "hoy" ? "hoy" : `hace ${t}`;
+}
+
+/** Promedio ahorrado por mes desde `fromIso` (total / meses). Null con menos de un mes o sin fecha. */
+export function monthlyAverage(total: number, fromIso: string | null | undefined, todayIso: string): number | null {
+  const a = dayOf(fromIso);
+  const b = dayOf(todayIso);
+  if (a === null || b === null) return null;
+  const months = (b - a) / DAYS_PER_MONTH;
+  return months >= 1 ? total / months : null;
+}
+
 /** "07/12/2026" desde ISO. */
 export function dateLabel(iso: string | null | undefined): string {
   if (!iso || !dayOf(iso)) return "";

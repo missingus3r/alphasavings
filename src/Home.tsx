@@ -1,13 +1,13 @@
 // Pantalla Ahorros del escritorio. Identidad propia (no copia al celular): una libreta contable.
 // Lo memorable es la franja: todo lo ahorrado en una banda que muestra qué parte es fondo de
 // emergencia, qué parte le toca a cada meta y qué queda libre. El resto son filas alineadas.
-import { createMemo, createRoot, For, Show } from "solid-js";
+import { createMemo, createRoot, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL, SYMBOL } from "./model";
 import {
-  bankOpen, closedAccounts, closedOpen, compact, config, data, goalsFolded, hidden, rate, sortedAccounts, sortedGoals, today, toast,
+  bankOpen, closedAccounts, closedOpen, compact, config, data, goalsFolded, hidden, rate, saveSavingsStart, sortedAccounts, sortedGoals, today, toast,
   toggleBank, toggleClosedOpen, toggleCompact, toggleGoalsFolded, usd,
 } from "./store";
 import { onColor } from "./themes";
@@ -176,11 +176,15 @@ function Hero() {
         <span class="hero-label">Tenés ahorrado</span>
         <b class="hero-figure num">{money(uyu(), "UYU")}</b>
         <span class="hero-usd num">{money(c.total(data, "USD", usd(), today()), "USD")} al dólar de hoy</span>
+        <SinceLine class="hero-since" />
       </div>
       <dl class="hero-facts">
         <dt>En pesos</dt><dd class="num">{money(inCur("UYU"), "UYU")}</dd>
         <dt>En dólares</dt><dd class="num">{money(inCur("USD"), "USD")}</dd>
         <Show when={earned() > 0.004}><dt>Intereses ganados</dt><dd class="num up">{money(earned(), "UYU")}</dd></Show>
+        <Show when={config().savingsStart ? c.monthlyAverage(uyu(), config().savingsStart, today()) : null}>
+          {(avg) => (<><dt>Promedio por mes</dt><dd class="num">{money(avg(), "UYU")}</dd></>)}
+        </Show>
         <dt>Dólar</dt>
         <dd class="num" title={when() ? `open.er-api.com, ${when()}` : "Sin cotización todavía: se usa 40"}>{c.money(usd(), "UYU")}<Show when={!rate()}> aprox.</Show></dd>
       </dl>
@@ -415,6 +419,47 @@ function AccountRow(props: { a: Account }) {
         </span>
       </Show>
     </div>
+  );
+}
+
+/**
+ * «Ahorrando desde el 21/05/2026, hace 6 meses»: se toca para cambiar la fecha ahí mismo (se cierra al guardar,
+ * con «Listo» o con Escape; sin cierre al salir del campo, porque el calendario nativo podría cerrarlo). Sin fecha muestra «¿Desde cuándo ahorrás?». La misma fecha está en Ajustes.
+ */
+export function SinceLine(props: { class: string }) {
+  const [editing, setEditing] = createSignal(false);
+  const start = () => config().savingsStart ?? "";
+  let input: HTMLInputElement | undefined;
+  const save = async (v: string) => {
+    if (!(await saveSavingsStart(v || null)) && input) input.value = start();
+    else setEditing(false);
+  };
+  return (
+    <Show
+      when={editing()}
+      fallback={
+        <button type="button" class={`since-line ${props.class}`} title="Cambiar desde cuándo ahorrás" onClick={() => setEditing(true)}>
+          {start() ? `Ahorrando desde el ${c.dateLabel(start())}, ${c.agoLabel(start(), today())}` : "¿Desde cuándo ahorrás?"}
+        </button>
+      }
+    >
+      <span class={`since-edit ${props.class}`}>
+        Ahorrando desde
+        <input
+          ref={(el) => { input = el; queueMicrotask(() => el.focus()); }}
+          type="date"
+          class="num"
+          value={start()}
+          max={today()}
+          onChange={(e) => void save(e.currentTarget.value)}
+          onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+        />
+        <Show when={start()}>
+          <button type="button" class="btn since-btn" onClick={() => void save("")}>Quitar</button>
+        </Show>
+        <button type="button" class="btn since-btn" onClick={() => setEditing(false)}>Listo</button>
+      </span>
+    </Show>
   );
 }
 

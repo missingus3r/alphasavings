@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createSignal, createStore, reconcile } from "solid-js";
-import { todayIso } from "./calc";
+import { dateLabel, todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
 import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, usersOf, withPrice } from "./expenses";
 import type { Account, AccountKind, Currency, Expense, ExpenseFreq, ExpenseLists, Goal, Holding, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
@@ -212,6 +212,19 @@ export async function reorderGoals(ids: string[]) {
 /** Fondo de emergencia (% del total) y su piso (% del objetivo). Se sincroniza con Mongo. */
 export async function saveSettings(emergencyPct: number, floorPct: number) {
   await put("ajustes", { ...JSON.parse(JSON.stringify(config())), id: "app", emergencyPct, floorPct, updatedAt: stamp() });
+}
+
+/** Fecha de inicio del ahorro ("AAAA-MM-DD"), o null para sacarla. Viaja en `ajustes/app` como `savingsStart`. */
+export async function saveSavingsStart(date: string | null): Promise<boolean> {
+  const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+  if (d === (config().savingsStart ?? null)) return true;
+  if (d && d > today()) {
+    toast("La fecha de inicio no puede ser después de hoy", "error");
+    return false;
+  }
+  await put("ajustes", { ...JSON.parse(JSON.stringify(config())), id: "app", savingsStart: d, updatedAt: stamp() });
+  toast(d ? `Ahorrando desde el ${dateLabel(d)}` : "Se sacó la fecha de inicio");
+  return true;
 }
 
 /** Cuentas abiertas, en el orden de la lista. Las cerradas van aparte. */

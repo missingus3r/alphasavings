@@ -2,7 +2,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import * as c from "./calc";
-import { classicHome, rate, status, syncNow, toast, toggleClassicHome, usd } from "./store";
+import { classicHome, config, rate, saveSavingsStart, status, syncNow, toast, today, toggleClassicHome, usd } from "./store";
 import { applyTheme, PALETTES, savedTheme, varsOf } from "./themes";
 import { syncLabel } from "./TitleBar";
 
@@ -14,6 +14,30 @@ const SOURCE: Record<DbConfig["source"], string> = {
   dashboard: "la del System Dashboard (financesMongoUri)",
   none: "ninguna: escribila abajo",
 };
+
+/** Desde cuándo se ahorra: se elige una fecha y se guarda al toque (viaja con los datos, también al celular). */
+function SavingsStart() {
+  const start = () => config().savingsStart ?? "";
+  const save = async (v: string, input?: HTMLInputElement) => {
+    // Si no se guardó (fecha futura), el campo no vuelve solo a la guardada (la señal no cambió): se la devolvemos a mano.
+    if (!(await saveSavingsStart(v || null)) && input) input.value = start();
+  };
+  return (
+    <section class="card settings-block">
+      <h3>Ahorro</h3>
+      <div class="row start-row">
+        <label class="row" for="savings-start">Ahorrando desde</label>
+        <input id="savings-start" type="date" class="num" value={start()} max={today()} onChange={(e) => void save(e.currentTarget.value, e.currentTarget)} />
+        <Show when={start()}>
+          <button type="button" class="btn" onClick={() => void save("")}>Quitar</button>
+        </Show>
+      </div>
+      <small class="muted">
+        La fecha en que empezaste a ahorrar. El inicio muestra cuánto tiempo pasó y el promedio ahorrado por mes. Viaja con los datos, así que también la ve el celular.
+      </small>
+    </section>
+  );
+}
 
 function Connection() {
   const [cfg, setCfg] = createSignal<DbConfig | null>(null);
@@ -112,6 +136,7 @@ export function Settings() {
   };
   return (
     <div class="settings">
+      <SavingsStart />
       <section class="card settings-block">
         <h3>Pantalla de inicio</h3>
         <div class="seg" role="radiogroup" aria-label="Pantalla de inicio">

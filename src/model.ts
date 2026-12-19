@@ -84,6 +84,8 @@ export interface Settings {
   emergencyPct: number;
   /** Piso del fondo, en % de su objetivo: por debajo, cada ingreso lo repone antes que a las metas. */
   floorPct: number;
+  /** Desde cuándo se ahorra ("AAAA-MM-DD"), lo pone la persona en Ajustes. Sin el dato: null o ausente. */
+  savingsStart?: string | null;
   updatedAt: number;
   deleted: boolean;
   [extra: string]: unknown;

@@ -3,7 +3,7 @@
 import { createMemo, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
-import { BankHead, Both, ClosedSection, copy, CurrencyTag, ExpiredButton, Icon, isExpired, KindLegend, money, signed, StockLines } from "./Home";
+import { BankHead, Both, ClosedSection, copy, CurrencyTag, ExpiredButton, Icon, isExpired, KindLegend, money, signed, SinceLine, StockLines } from "./Home";
 import type { Account, Currency, Goal } from "./model";
 import { KIND_LABEL } from "./model";
 import {
@@ -58,12 +58,16 @@ function TotalCard() {
         <b class="num big">{money(uyu(), "UYU")}</b>
         <span class="num total-usd">≈ {money(usdTotal(), "USD")}</span>
         <small class="total-rate">Dólar {c.money(usd(), "UYU")} · {rateWhen()}</small>
+        <SinceLine class="total-rate" />
       </div>
       <div class="total-side">
         <div class="stat"><small>En pesos</small><b class="num">{money(inCur("UYU"), "UYU")}</b></div>
         <div class="stat"><small>En dólares</small><b class="num">{money(inCur("USD"), "USD")}</b></div>
         <Show when={earned() > 0.004}>
           <div class="stat"><small>Intereses ganados</small><b class="num">{money(earned(), "UYU")}</b></div>
+        </Show>
+        <Show when={config().savingsStart ? c.monthlyAverage(uyu(), config().savingsStart, today()) : null}>
+          {(avg) => <div class="stat"><small>Promedio por mes</small><b class="num">{money(avg(), "UYU")}</b></div>}
         </Show>
       </div>
     </section>

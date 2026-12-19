@@ -392,3 +392,18 @@ describe("vencimientos, transferencias y bancos", () => {
     });
   });
 });
+
+describe("inicio del ahorro", () => {
+  it("timeSince cuenta desde la fecha hasta hoy", () => {
+    expect(c.timeSince("2026-05-21", "2026-05-21")).toBe("hoy");
+    expect(c.timeSince("2026-12-14", "2026-12-19")).toBe("5 días");
+    expect(c.timeSince("2026-05-21", "2026-12-19")).toBe("6 meses y 4 semanas");
+    expect(c.timeSince("2026-12-20", "2026-12-19")).toBeNull();
+    expect(c.timeSince("", "2026-12-19")).toBeNull();
+  });
+  it("monthlyAverage divide el total por los meses, con al menos un mes", () => {
+    expect(c.monthlyAverage(1000, "2026-12-10", "2026-12-19")).toBeNull();
+    expect(c.monthlyAverage(1000, null, "2026-12-19")).toBeNull();
+    expect(c.monthlyAverage(6000, "2026-06-19", "2026-12-19")).toBeCloseTo(6000 / (183 / c.DAYS_PER_MONTH), 6);
+  });
+});
