@@ -3,3 +3,5 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 .superpowers/
+# Se genera al compilar (scripts/changelog.mjs)
+src/generated/

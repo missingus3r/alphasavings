@@ -64,6 +64,27 @@ pub fn sync_status(core: State<'_, CoreState>) -> SyncStatus {
     core.status()
 }
 
+#[derive(Serialize)]
+pub struct AppInfo {
+    pub version: &'static str,
+    /// Commit corto; con "+" si había cambios sin commitear al compilar.
+    pub commit: &'static str,
+    /// Cuándo se compiló (unix, segundos).
+    pub built: u64,
+    /// Dónde está el ejecutable que corre.
+    pub exe: String,
+}
+
+#[tauri::command]
+pub fn app_info() -> AppInfo {
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        commit: env!("ALPHASAVINGS_COMMIT"),
+        built: env!("ALPHASAVINGS_BUILT").parse().unwrap_or(0),
+        exe: std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
+    }
+}
+
 /// Pesos por dólar (open.er-api.com, sin clave).
 #[tauri::command]
 pub async fn usd_rate() -> Result<f64, String> {

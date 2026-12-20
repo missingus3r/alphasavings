@@ -8,6 +8,7 @@ import { Settings } from "./Settings";
 import { classicHome, data, page, ready, setData, start, status, toasts } from "./store";
 import { applyTheme, savedTheme } from "./themes";
 import { TitleBar } from "./TitleBar";
+import { Footer } from "./Footer";
 import { dialog, setDialog } from "./ui";
 import { UpdateNotice } from "./UpdateNotice";
 import "./styles.css";
@@ -43,6 +44,7 @@ function App() {
           </Switch>
         </Show>
       </main>
+      <Footer />
       <Dialogs />
       <UpdateNotice />
       <div class="toasts" aria-live="polite">

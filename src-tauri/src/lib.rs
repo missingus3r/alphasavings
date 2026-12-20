@@ -26,6 +26,7 @@ pub fn run() {
             commands::db_config,
             commands::test_connection,
             commands::save_uri,
+            commands::app_info,
             updates::update_status,
             updates::update_retry,
             updates::update_open_log
