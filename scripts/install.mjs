@@ -7,8 +7,8 @@
 // Deletes nothing: earlier versions stay in their folders. Your data lives apart (ahorros.json and config.json in
 // %LOCALAPPDATA%\io.github.missingus3r.alphasavings), so every version opens with it.
 //
-// Linux: copies the AppImage (from <build folder>/bundle/appimage) to ~/.local/share/AlphaSavings/versiones/<version>/
-// and writes its menu entry (~/.local/share/applications/alphasavings.desktop).
+// Linux: copies the AppImage (from <build folder>/bundle/appimage) to ~/.local/share/AlphaSavings/versiones/<version>/,
+// writes its menu entry (~/.local/share/applications/alphasavings.desktop) and the desktop launcher ("AlphaSavings <version>.desktop").
 // Both: records where this code lives for app-versions (registerHere), so the app updates itself from then on.
 //
 // Usage: node scripts/install.mjs [--desde <build folder>]   (default src-tauri/target/release)
@@ -41,7 +41,9 @@ function installLinux() {
     console.error(`Falta el AppImage en ${dir}. ¿Se compiló? (npx tauri build --bundles appimage,deb)`);
     process.exit(1);
   }
-  const share = path.join(os.homedir(), ".local", "share");
+  const share = process.env.XDG_DATA_HOME && path.isAbsolute(process.env.XDG_DATA_HOME)
+    ? process.env.XDG_DATA_HOME
+    : path.join(os.homedir(), ".local", "share");
   const dest = path.join(share, "AlphaSavings", "versiones", version);
   fs.mkdirSync(dest, { recursive: true });
   const target = path.join(dest, "AlphaSavings.AppImage");
@@ -49,29 +51,66 @@ function installLinux() {
   fs.copyFileSync(path.join(dir, appimage), `${target}.tmp`);
   fs.chmodSync(`${target}.tmp`, 0o755);
   fs.renameSync(`${target}.tmp`, target);
+
+  const icon = path.join(dest, "alphasavings.png");
+  fs.copyFileSync(path.join(repo, "src-tauri", "icons", "128x128@2x.png"), icon);
   const icons = path.join(share, "icons", "hicolor", "128x128", "apps");
   const apps = path.join(share, "applications");
   fs.mkdirSync(icons, { recursive: true });
   fs.mkdirSync(apps, { recursive: true });
   fs.copyFileSync(path.join(repo, "src-tauri", "icons", "128x128.png"), path.join(icons, "alphasavings.png"));
-  fs.writeFileSync(
-    path.join(apps, "alphasavings.desktop"),
+
+  const execQ = `"${target.replace(/(["`$\\])/g, "\\$1").replace(/%/g, "%%")}"`;
+  const entry = (name) =>
     [
       "[Desktop Entry]",
       "Type=Application",
-      "Name=AlphaSavings",
+      `Name=${name}`,
+      "GenericName=Ahorros y gastos",
       "Comment=Ahorros, metas y gastos sincronizados con el celular",
-      `Exec="${target}"`,
-      "Icon=alphasavings",
+      `Exec=${execQ}`,
+      `Icon=${icon}`,
       "Categories=Office;Finance;",
+      "Keywords=ahorros;gastos;metas;finanzas;savings;expenses;",
+      "StartupWMClass=Alphasavings",
+      "StartupNotify=true",
       "Terminal=false",
+      `X-AlphaSavings-Version=${version}`,
       "",
-    ].join("\n"),
-  );
+    ].join("\n");
+
+  const menu = path.join(apps, "alphasavings.desktop");
+  fs.writeFileSync(menu, entry("AlphaSavings"));
   try {
     execFileSync("update-desktop-database", [apps], { stdio: "ignore" });
   } catch {
     /* optional */
+  }
+
+  // Desktop: an "AlphaSavings <version>" launcher (replaces older ones, like AlphaDisk/AlphaTerm).
+  let desktop = "";
+  try {
+    desktop = execFileSync("xdg-user-dir", ["DESKTOP"], { encoding: "utf8" }).trim();
+  } catch {
+    desktop = path.join(os.homedir(), "Desktop");
+  }
+  if (desktop && desktop !== os.homedir() && fs.existsSync(desktop)) {
+    const name = `AlphaSavings ${version}.desktop`;
+    const ours = fs
+      .readdirSync(desktop)
+      .filter((f) => /^AlphaSavings.*\.desktop$/i.test(f) && /X-AlphaSavings-Version=/.test(fs.readFileSync(path.join(desktop, f), "utf8")));
+    const replaced = ours.filter((f) => f !== name);
+    for (const f of replaced) fs.rmSync(path.join(desktop, f));
+    const file = path.join(desktop, name);
+    fs.writeFileSync(file, entry(`AlphaSavings ${version}`), { mode: 0o755 });
+    fs.chmodSync(file, 0o755);
+    // GNOME's desktop only launches the ones marked as trusted.
+    try {
+      execFileSync("gio", ["set", file, "metadata::trusted", "true"], { stdio: "ignore" });
+    } catch {
+      /* other desktops don't need it */
+    }
+    console.log(`Escritorio: ${name}${replaced.length ? ` (reemplaza a ${replaced.join(", ")})` : ""}`);
   }
   console.log(`\nAlphaSavings ${version} instalada en ${dest}.`);
 }
