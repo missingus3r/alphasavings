@@ -407,3 +407,57 @@ describe("inicio del ahorro", () => {
     expect(c.monthlyAverage(6000, "2026-06-19", "2026-12-19")).toBeCloseTo(6000 / (183 / c.DAYS_PER_MONTH), 6);
   });
 });
+
+describe("reparto entre metas (Ajustes, 0.6.0)", () => {
+  const today = "2026-12-24";
+  const base = (mode: "NONE" | "SEQUENTIAL" | "PERCENT", goals: Goal[]): Snapshot => ({
+    accounts: [acc()],
+    movements: [mv(1000, 1, { id: "dep" })],
+    goals,
+    settings: [{ id: "app", emergencyPct: 0, floorPct: 50, goalSplit: mode, updatedAt: 1, deleted: false }],
+  });
+  const g = (id: string, target: number, order: number, percent?: number) =>
+    goal({ id, name: id, target, currency: "UYU", deadline: "2030-01-01", order, ...(percent != null ? { percent } : {}) });
+
+  it("sin reparto cada meta ve todo el saldo", () => {
+    const s = base("NONE", [g("a", 600, 1), g("b", 300, 2)]);
+    expect(c.goal(s.goals[0], s, 40, today).saved).toBeCloseTo(1000, 6);
+    expect(c.goal(s.goals[1], s, 40, today).saved).toBeCloseTo(1000, 6);
+  });
+
+  it("secuencial llena por prioridad y pasa lo que sobra", () => {
+    const s = base("SEQUENTIAL", [g("a", 600, 1), g("b", 300, 2), g("c", 500, 3)]);
+    const [a, b, cc] = s.goals.map((x) => c.goal(x, s, 40, today));
+    expect(a.saved).toBeCloseTo(600, 6);
+    expect(a.reached).toBe(true);
+    expect(b.saved).toBeCloseTo(300, 6);
+    expect(cc.saved).toBeCloseTo(100, 6);
+    expect(cc.filling).toBe(true);
+    expect(a.filling).toBe(false);
+  });
+
+  it("secuencial respeta el fondo de emergencia", () => {
+    const s = base("SEQUENTIAL", [g("a", 2000, 1), g("b", 300, 2)]);
+    expect(c.goal(s.goals[0], s, 40, today, 20).saved).toBeCloseTo(800, 6);
+    expect(c.goal(s.goals[1], s, 40, today, 20).saved).toBeCloseTo(0, 6);
+  });
+
+  it("por % reparte todo el saldo y la de mayor % recibe más", () => {
+    const s = base("PERCENT", [g("a", 5000, 1, 60), g("b", 5000, 2, 40)]);
+    const a = c.goal(s.goals[0], s, 40, today).saved;
+    const b = c.goal(s.goals[1], s, 40, today).saved;
+    expect(a + b).toBeCloseTo(1000, 6);
+    expect(a).toBeGreaterThan(b);
+  });
+
+  it("las metas sin % se reparten lo que falta para 100", () => {
+    expect(c.goalWeights([g("a", 1, 1, 50), g("b", 1, 2), g("c", 1, 3)])).toEqual([50, 25, 25]);
+    expect(c.goalWeights([g("a", 1, 1, 0), g("b", 1, 2, 0)])).toEqual([1, 1]);
+  });
+
+  it("datos viejos sin el campo se comportan como antes", () => {
+    const s: Snapshot = { ...base("NONE", [g("a", 600, 1)]), settings: [] };
+    expect(c.goalSplit(s)).toBe("NONE");
+    expect(c.goal(s.goals[0], s, 40, today).saved).toBeCloseTo(1000, 6);
+  });
+});

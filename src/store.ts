@@ -5,7 +5,7 @@ import { createSignal, createStore, reconcile } from "solid-js";
 import { dateLabel, todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
 import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, usersOf, withPrice } from "./expenses";
-import type { Account, AccountKind, Currency, Expense, ExpenseFreq, ExpenseLists, Goal, Holding, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
+import type { Account, AccountKind, Currency, Expense, ExpenseFreq, ExpenseLists, Goal, GoalSplit, Holding, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
 import { configOf } from "./model";
 
 export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [], expenses: [], payments: [], expenseLists: [] });
@@ -207,6 +207,11 @@ export async function reorderGoals(ids: string[]) {
     const g = data.goals.find((x) => x.id === id);
     if (g && g.order !== i + 1) await put("metas", { ...JSON.parse(JSON.stringify(g)), order: i + 1, updatedAt: t });
   }
+}
+
+/** Modo de reparto del saldo entre metas. Se sincroniza con Mongo (el mismo campo que el celular). */
+export async function saveGoalSplit(goalSplit: GoalSplit) {
+  await put("ajustes", { ...JSON.parse(JSON.stringify(config())), id: "app", goalSplit, updatedAt: stamp() });
 }
 
 /** Fondo de emergencia (% del total) y su piso (% del objetivo). Se sincroniza con Mongo. */

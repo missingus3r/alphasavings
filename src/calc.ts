@@ -1,6 +1,6 @@
 // Cuentas puras, iguales a Calc.kt del celular: todo lo que muestra la app sale de acá.
 import type { Account, Currency, Goal, Movement, Snapshot } from "./model";
-import { SYMBOL } from "./model";
+import { configOf, SYMBOL } from "./model";
 
 export const DAYS_PER_MONTH = 365.25 / 12;
 const DAY = 86_400_000;
@@ -260,6 +260,8 @@ export interface GoalStatus {
   perWeek: number;
   reached: boolean;
   overdue: boolean;
+  /** En el reparto secuencial: es la meta que se está llenando ahora (la primera sin cumplir). */
+  filling: boolean;
 }
 
 // ---- Fondo de emergencia y reparto inteligente (igual que Calc.allocate del celular).
@@ -282,6 +284,51 @@ export interface Allocation {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Metas por prioridad (sin prioridad, al final, por fecha). */
+/** Modo de reparto del saldo entre metas (Ajustes). Datos viejos sin el campo: "NONE". */
+export const goalSplit = (snap: Snapshot) => configOf(snap).goalSplit ?? "NONE";
+
+/**
+ * Metas que entran en el reparto por porcentaje: con "PERCENT", todas; con "NONE", las que tienen %;
+ * con "SEQUENTIAL", ninguna (ese modo reparte aparte, en `sequential`).
+ */
+export function pooled(snap: Snapshot): Goal[] {
+  const mode = goalSplit(snap);
+  if (mode === "SEQUENTIAL") return [];
+  const all = byPriority(snap.goals);
+  return mode === "PERCENT" ? all : all.filter((g) => g.percent != null);
+}
+
+/**
+ * Peso de cada meta en el reparto por porcentaje: las que tienen % usan el suyo; las que no, se
+ * reparten en partes iguales lo que falta para 100. Si nada suma, todas por igual.
+ */
+export function goalWeights(goals: Goal[]): number[] {
+  const assigned = goals.reduce((s, g) => s + (g.percent ?? 0), 0);
+  const without = goals.filter((g) => g.percent == null).length;
+  const share = without > 0 ? Math.max(0, 100 - assigned) / without : 0;
+  const w = goals.map((g) => g.percent ?? share);
+  return w.reduce((s, v) => s + v, 0) <= 0 ? goals.map(() => 1) : w;
+}
+
+/**
+ * Reparto secuencial: lo disponible (el total menos el fondo de emergencia) llena las metas por
+ * prioridad, cada una hasta su objetivo, y lo que sobra pasa a la siguiente. En pesos.
+ * `filling` es la que se está llenando (la primera que no llegó; null si todas llegaron).
+ */
+export function sequential(snap: Snapshot, rate: number, today: string, emergencyPct = 0, floor = 50): { goals: Record<string, number>; filling: string | null } {
+  let r = Math.max(0, available(snap, "UYU", rate, today, emergencyPct, floor));
+  const goals: Record<string, number> = {};
+  let filling: string | null = null;
+  for (const g of byPriority(snap.goals)) {
+    const tgt = Math.max(0, convert(g.target, g.currency, "UYU", rate));
+    const x = Math.min(r, tgt);
+    goals[g.id] = x;
+    r -= x;
+    if (filling == null && x < tgt - 0.005) filling = g.id;
+  }
+  return { goals, filling };
+}
+
 export function byPriority(goals: Goal[]): Goal[] {
   return goals.filter((g) => !g.deleted).sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.deadline.localeCompare(b.deadline));
 }
@@ -306,7 +353,7 @@ export function byOrder(accounts: Account[]): Account[] {
  */
 export function allocate(snap: Snapshot, rate: number, pct: number, floor = 50, today?: string): Allocation {
   const cur = new Map(snap.accounts.filter((a) => !a.deleted).map((a) => [a.id, a.currency] as const));
-  const goals = byPriority(snap.goals).filter((g) => g.percent != null);
+  const goals = pooled(snap);
   const pctF = clamp(pct, 0, 100) / 100;
   const floorF = clamp(floor, 0, 100) / 100;
   let fund = 0;
@@ -316,8 +363,7 @@ export function allocate(snap: Snapshot, rate: number, pct: number, floor = 50, 
   let given: Record<string, number> = {}; // cuota ya cubierta este mes, por meta
   let month = "";
   const splits: Record<string, Split> = {};
-  const w0 = goals.map((x) => x.percent ?? 0);
-  const weights = w0.reduce((s, v) => s + v, 0) <= 0 ? goals.map(() => 1) : w0;
+  const weights = goalWeights(goals);
   const wSum = weights.reduce((s, v) => s + v, 0);
   const goalSum = () => Object.values(g).reduce((s, v) => s + v, 0);
 
@@ -442,7 +488,18 @@ export function assignedPercent(goals: Goal[]): number {
  * ahorrado es lo que le tocó en el reparto; sin %, todo lo de su cuenta (o de todas).
  */
 export function goal(g: Goal, snap: Snapshot, rate: number, today: string, emergencyPct = 0, floor = 50): GoalStatus {
-  const saved = g.percent != null ? convert(allocate(snap, rate, emergencyPct, floor, today).goals[g.id] ?? 0, "UYU", g.currency, rate) : total(snap, g.currency, rate, today, g.accountId ?? null);
+  const mode = goalSplit(snap);
+  let filling = false;
+  let saved: number;
+  if (mode === "SEQUENTIAL") {
+    const s = sequential(snap, rate, today, emergencyPct, floor);
+    filling = s.filling === g.id;
+    saved = convert(s.goals[g.id] ?? 0, "UYU", g.currency, rate);
+  } else if (mode === "PERCENT" || g.percent != null) {
+    saved = convert(allocate(snap, rate, emergencyPct, floor, today).goals[g.id] ?? 0, "UYU", g.currency, rate);
+  } else {
+    saved = total(snap, g.currency, rate, today, g.accountId ?? null);
+  }
   const remaining = Math.max(0, g.target - saved);
   const now = dayOf(today)!;
   const days = (dayOf(g.deadline) ?? now) - now;
@@ -458,6 +515,7 @@ export function goal(g: Goal, snap: Snapshot, rate: number, today: string, emerg
     perWeek: remaining / weeks,
     reached: remaining <= 0,
     overdue: days < 0 && remaining > 0,
+    filling,
   };
 }
 

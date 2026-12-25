@@ -77,6 +77,8 @@ export interface Goal {
   [extra: string]: unknown;
 }
 
+export type GoalSplit = "NONE" | "SEQUENTIAL" | "PERCENT";
+
 /** Colección `ajustes`, un solo documento `app`: el fondo de emergencia y su piso. Viaja con los datos. */
 export interface Settings {
   id: string;
@@ -86,6 +88,12 @@ export interface Settings {
   floorPct: number;
   /** Desde cuándo se ahorra ("AAAA-MM-DD"), lo pone la persona en Ajustes. Sin el dato: null o ausente. */
   savingsStart?: string | null;
+  /**
+   * Cómo se reparte el saldo disponible entre las metas: "NONE" (cada meta sin % ve todo, como antes),
+   * "SEQUENTIAL" (llena la #1, lo que sobra pasa a la #2…) o "PERCENT" (cada meta su %; las que no
+   * tienen se reparten lo que falta para 100). El mismo campo que usa el celular. Falta en datos viejos.
+   */
+  goalSplit?: GoalSplit;
   updatedAt: number;
   deleted: boolean;
   [extra: string]: unknown;

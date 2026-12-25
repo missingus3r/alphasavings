@@ -2,7 +2,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import * as c from "./calc";
-import { classicHome, config, rate, saveSavingsStart, status, syncNow, toast, today, toggleClassicHome, usd } from "./store";
+import { classicHome, config, data, rate, saveGoalSplit, saveSavingsStart, status, syncNow, toast, today, toggleClassicHome, usd } from "./store";
+import type { GoalSplit } from "./model";
 import { applyTheme, PALETTES, savedTheme, varsOf } from "./themes";
 import { syncLabel } from "./TitleBar";
 
@@ -14,6 +15,33 @@ const SOURCE: Record<DbConfig["source"], string> = {
   dashboard: "la del System Dashboard (financesMongoUri)",
   none: "ninguna: escribila abajo",
 };
+
+const SPLITS: { key: GoalSplit; label: string; help: string }[] = [
+  { key: "NONE", label: "Sin reparto", help: "Cada meta sin % cuenta el saldo entero (de su cuenta o de todas), como antes." },
+  { key: "SEQUENTIAL", label: "Secuencial", help: "El saldo llena la meta #1 hasta su objetivo y lo que sobra pasa a la #2, y así. El orden es el de la lista (se cambia arrastrando)." },
+  { key: "PERCENT", label: "Por %", help: "Cada meta recibe el % que le pongas. Las que no tienen % se reparten en partes iguales lo que falta para llegar a 100." },
+];
+
+/** Reparto del saldo disponible (después del fondo de emergencia) entre las metas. Viaja con los datos. */
+function GoalSplitBlock() {
+  const mode = () => config().goalSplit ?? "NONE";
+  const sum = () => c.assignedPercent(data.goals);
+  return (
+    <section class="card settings-block">
+      <h3>Reparto entre metas</h3>
+      <div class="seg" role="radiogroup" aria-label="Reparto entre metas">
+        <For each={SPLITS}>
+          {(s) => (
+            <button type="button" role="radio" aria-checked={mode() === s.key ? "true" : "false"} class={{ on: mode() === s.key }}
+              onClick={() => mode() !== s.key && saveGoalSplit(s.key).catch((e) => toast(String(e)))}>{s.label}</button>
+          )}
+        </For>
+      </div>
+      <small class="muted">{SPLITS.find((s) => s.key === mode())?.help} Se aplica al saldo que queda después del fondo de emergencia y viaja con los datos (también en el celular).</small>
+      <Show when={mode() === "PERCENT" && sum() > 100.0001}><small class="down">Los % de las metas suman {c.number(sum())} %: pasan de 100.</small></Show>
+    </section>
+  );
+}
 
 /** Desde cuándo se ahorra: se elige una fecha y se guarda al toque (viaja con los datos, también al celular). */
 function SavingsStart() {
@@ -137,6 +165,7 @@ export function Settings() {
   return (
     <div class="settings">
       <SavingsStart />
+      <GoalSplitBlock />
       <section class="card settings-block">
         <h3>Pantalla de inicio</h3>
         <div class="seg" role="radiogroup" aria-label="Pantalla de inicio">

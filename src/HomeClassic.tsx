@@ -122,6 +122,7 @@ function GoalCard(props: { g: Goal; priority: number }) {
       <div class="goal-target">
         <Both v={props.g.target} cur={props.g.currency} />
         <Show when={props.g.percent != null}><small class="accent-text">Recibe el {c.number(props.g.percent!)} % de los ahorros</small></Show>
+        <Show when={st().filling}><small class="accent-text">⏳ Se está llenando ahora (reparto secuencial)</small></Show>
         <small class={{ down: st().overdue }}>Para el {c.dateLabel(props.g.deadline)} · {c.timeLeft(st().daysLeft)}{scope()}</small>
         <NoteLine text={props.g.note ?? ""} title={`Notas de ${props.g.name || "la meta"}`} edit={{ type: "goal", id: props.g.id }} />
       </div>

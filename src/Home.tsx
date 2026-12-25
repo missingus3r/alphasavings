@@ -103,19 +103,20 @@ interface Segment {
  */
 function segments(): { split: boolean; list: Segment[] } {
   const cfg = config();
-  const pooled = sortedGoals().filter((g) => g.percent != null);
+  const seq = c.goalSplit(data) === "SEQUENTIAL";
+  const pooled = seq ? sortedGoals() : c.pooled(data);
   if (cfg.emergencyPct > 0 || pooled.length) {
     const fund = c.emergency(data, "UYU", usd(), today(), cfg.emergencyPct, cfg.floorPct);
-    const alloc = c.allocate(data, usd(), cfg.emergencyPct, cfg.floorPct, today()).goals;
+    const alloc = seq ? c.sequential(data, usd(), today(), cfg.emergencyPct, cfg.floorPct).goals : c.allocate(data, usd(), cfg.emergencyPct, cfg.floorPct, today()).goals;
     const list: Segment[] = [];
     if (cfg.emergencyPct > 0) list.push({ key: "fund", label: `Fondo de emergencia (${c.number(cfg.emergencyPct)} %)`, value: fund, kind: "fund", step: 0, onClick: () => open({ type: "emergency" }) });
     pooled.forEach((g, i) => {
       const prio = sortedGoals().findIndex((x) => x.id === g.id) + 1;
       list.push({ key: g.id, label: `${prio}. ${g.name}`, value: Math.max(0, alloc[g.id] ?? 0), kind: "goal", step: i, onClick: () => open({ type: "goal", id: g.id }) });
     });
-    // Sin metas con %, lo que pasa del fondo no tiene a quién ir: se muestra como libre.
-    if (!pooled.length) {
-      const free = c.total(data, "UYU", usd(), today()) - fund;
+    // Lo que no le toca a nadie (sin metas en el reparto, o secuencial con todas cumplidas) se muestra como libre.
+    if (!pooled.length || seq) {
+      const free = c.total(data, "UYU", usd(), today()) - fund - (seq ? Object.values(alloc).reduce((s, v) => s + v, 0) : 0);
       if (free > 0.005) list.push({ key: "free", label: "Libre (sin metas con %)", value: free, kind: "free", step: 0 });
     }
     return { split: true, list };
@@ -199,7 +200,10 @@ function GoalRow(props: { g: Goal; priority: number; folded: boolean }) {
   const st = () => c.goal(props.g, data, usd(), today(), config().emergencyPct, config().floorPct);
   const cur = () => props.g.currency;
   const source = () => {
+    if (st().filling) return "Se está llenando ahora (reparto secuencial)";
+    if (c.goalSplit(data) === "SEQUENTIAL") return st().reached ? "Cubierta en el reparto secuencial" : "Espera su turno en el reparto secuencial";
     if (props.g.percent != null) return `Recibe el ${c.number(props.g.percent)} % de lo ahorrado`;
+    if (c.goalSplit(data) === "PERCENT") return "Recibe su parte de lo que falta para 100 %";
     const id = props.g.accountId;
     if (!id) return "Cuenta todas las cuentas";
     const a = data.accounts.find((x) => x.id === id);
