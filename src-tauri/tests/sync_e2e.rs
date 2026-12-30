@@ -1,4 +1,5 @@
-//! Sync de punta a punta contra Mongo real, en la base aparte `ahorros_test` (nunca `ahorros`).
+//! Sync de punta a punta contra Mongo real, en una base propia, `ahorros_test_sync`: la borra entera al empezar
+//! y al terminar (nunca `ahorros`, ni `ahorros_test`, que tiene los datos inventados de las capturas).
 //! No corre con `cargo test` común: `cargo test --test sync_e2e -- --ignored`.
 //! Usa la URI del System Dashboard (o `ALPHASAVINGS_MONGO_URI`).
 
@@ -7,7 +8,7 @@ use alphasavings_lib::core::Core;
 use mongodb::bson::doc;
 use serde_json::json;
 
-const TEST_DB: &str = "ahorros_test";
+const TEST_DB: &str = "ahorros_test_sync";
 
 fn account(id: &str, bank: &str, t: i64) -> serde_json::Value {
     json!({ "id": id, "bank": bank, "number": "001", "currency": "UYU", "createdAt": t, "updatedAt": t, "deleted": false,
@@ -87,6 +88,28 @@ async fn two_pcs_and_a_phone_stay_in_sync() {
     a.sync().await;
     b.sync().await;
     assert!(b.snapshot().accounts[0].deleted);
+
+    // Gastos: se bajan solo si cambiaron; lo que agrega otro programa, lo editado en una PC y lo borrado llegan igual.
+    let expenses = db.collection::<mongodb::bson::Document>("gastos");
+    let buy = |id: &str, t: i64| doc! { "_id": id, "id": id, "name": "Compra", "category": "Súper", "amount": 100.0, "currency": "UYU", "freq": "ONCE", "from": "2025-03", "until": "2025-03", "source": "tarjetas", "createdAt": t, "updatedAt": t, "deleted": false };
+    expenses.insert_many([buy("t1", 10), buy("t2", 10)]).await.unwrap();
+    assert_eq!(a.sync().await.1.unwrap().expenses.len(), 2);
+    b.sync().await;
+    assert!(a.sync().await.1.is_none(), "sin cambios no hay nada nuevo");
+    let mut edited = serde_json::to_value(a.snapshot().expenses.iter().find(|e| e.id == "t1").unwrap()).unwrap();
+    assert_eq!(edited["source"], "tarjetas");
+    edited["name"] = json!("Compra corregida");
+    edited["updatedAt"] = json!(20);
+    a.put("gastos", edited.clone()).unwrap();
+    a.sync().await;
+    let raw_t1 = expenses.find_one(doc! { "_id": "t1" }).await.unwrap().unwrap();
+    assert_eq!((raw_t1.get_str("name").unwrap(), raw_t1.get_str("source").unwrap()), ("Compra corregida", "tarjetas"));
+    assert_eq!(b.sync().await.1.unwrap().expenses.iter().find(|e| e.id == "t1").unwrap().name, "Compra corregida");
+    edited["deleted"] = json!(true);
+    edited["updatedAt"] = json!(30);
+    b.put("gastos", edited).unwrap();
+    b.sync().await;
+    assert!(a.sync().await.1.unwrap().expenses.iter().find(|e| e.id == "t1").unwrap().deleted);
 
     // Documentos: los carga otro programa; la app los copia, no los sube, y baja el archivo al abrirlo.
     let content = b"%PDF-1.4 de prueba".to_vec();

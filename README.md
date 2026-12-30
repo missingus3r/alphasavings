@@ -29,8 +29,10 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
   - Si sube un precio, el monto nuevo **rige desde el mes que elijas** y los meses de antes no cambian.
   - Los **tipos** y las **tarjetas o cuentas** se eligen de listas a las que se les agrega o se les quita (botón «Tipos y tarjetas»); cada sección y cada tipo se puede **plegar** y queda así.
   - **Métricas** del año (total, promedio por mes, mes más caro y más barato, gráfico mes a mes de pesos y dólares, por tipo, por tarjeta o cuenta, automático o manual, fijos o eventuales, los que más pesan) y el **histórico por mes**.
+  - Puede traer el **histórico de las tarjetas**: las compras viejas, una por una, en el mes de su resumen. Cuentan en los totales y en las métricas, pero no ensucian la lista de gastos fijos.
+  - **Resúmenes de las tarjetas** del mes: total, mínimo, **cuánto se pagó**, **cuánto quedó sin pagar**, el interés que cobraron y si se pagó entero, en parte, tarde o menos del mínimo.
 - **Documentos** (pestaña aparte): recibos de sueldo, resúmenes de tarjeta, estados de la AFAP y comprobantes, por año, con buscador por mes, lugar o monto y un botón para **abrir cada archivo** (PDF, foto o planilla).
-  - Arriba, las métricas de cada sección: lo cobrado por año y su promedio por mes; los gastos con tarjeta por mes, por tipo y por tarjeta, con intereses y comisiones; y el saldo de la AFAP por semestre, con aportes y rentabilidad.
+  - Arriba, las métricas de cada sección: lo cobrado por año y su promedio por mes; los gastos con tarjeta por mes, por tipo y por tarjeta, con intereses y comisiones, y lo que se pagó y lo que quedó debiendo de cada mes; y el saldo de la AFAP por semestre, con aportes y rentabilidad.
   - Es de **solo lectura**: los documentos los carga un programa aparte (ver [Documentos](#documentos)). Cada archivo se baja la primera vez que se abre y queda en la PC.
 - **Funciona sin conexión**: todo se guarda primero en la PC y se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar.
 
@@ -99,7 +101,9 @@ La pestaña Documentos muestra lo que haya en tres colecciones más de la misma 
 
 - `documentos`: `_id` = `id`, `kind` (`SALARY`, `CARD`, `AFAP` o `RECEIPT`), `entity`, `title`, `month` (`AAAA-MM`), `date` (ISO o null), `amounts` (`[{ label, value, currency }]`, el primer rótulo va grande), `files` (`[{ id, name, mime, size }]`), `note`, `updatedAt` y `deleted`.
 - `documentos_archivos`: `_id` = sha256 del contenido (el `id` de `files`) y `data` (binario, hasta 16 MB). Se abren solo PDF, JPG, PNG, CSV y XLSX, y antes se revisa que el contenido coincida con su sha256.
-- `metricas`: `sueldo` (`years: [{ year, months, net, stage }]`), `tarjetas` (`months: [{ month, cards, categories, financial, missing }]` y `balances`) y `afap` (`points: [{ date, balance, contributed, gain, fees }]`), con `updatedAt`.
+- `metricas`: `sueldo` (`years: [{ year, months, net, stage }]`), `tarjetas` (`months: [{ month, cards, categories, financial, missing }]` y `balances` y `statements`: por resumen `{ month, card, due, total, min, paid, late, left, interest, status }`, con los montos como `{ uyu, usd }` o null si no se sabe, y `status` `FULL`, `PARTIAL`, `LATE`, `BELOW_MIN`, `OPEN`, `UNKNOWN`, `MOVED` o `ZERO`) y `afap` (`points: [{ date, balance, contributed, gain, fees }]`), con `updatedAt`.
+
+El mismo programa puede cargar compras viejas de las tarjetas en `gastos`: son gastos comunes de una sola vez (`freq: "ONCE"`) con `source: "tarjetas"`. La app los cuenta en su mes y los deja fuera de la lista «Todos los gastos».
 
 Los archivos quedan en la base de MongoDB: si está en la nube, están en la nube.
 

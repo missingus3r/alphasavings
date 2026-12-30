@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { afapTotals, amountGroups, byYear, cardOrder, cardShares, fileLabel, findDocs, lastSalary, longDate, maskNumbers, missingLabel, monthTotal, salaryRows, shortDate } from "./documents";
-import type { CardMonth, Doc, DocFile } from "./model";
+import { afapTotals, amountGroups, byYear, cardOrder, cardShares, debtByMonth, fileLabel, findDocs, lastSalary, longDate, maskNumbers, missingLabel, monthTotal, salaryRows, shortDate, statementTag } from "./documents";
+import type { CardMonth, CardStatement, Doc, DocFile } from "./model";
 
 const file = (name: string, mime = "application/pdf"): DocFile => ({ id: name, name, mime, size: 1 });
 const doc = (id: string, p: Partial<Doc> = {}): Doc => ({ id, kind: "SALARY", entity: "Empresa Azul", title: "Sueldo", month: "2026-01", date: null, amounts: [], files: [], note: "", updatedAt: 1, deleted: false, ...p });
@@ -65,6 +65,27 @@ describe("métricas", () => {
     expect(s.map((x) => [x.key, x.value, x.share])).toEqual([["Súper", 570, 1], ["Devoluciones", -20, 0]]);
     expect(s.reduce((t, x) => t + x.value, 0)).toBe(550);
     expect(missingLabel(months)).toBe("Gris (abr)");
+  });
+  it("resúmenes: cuánto se pagó y cuánto quedó, por mes", () => {
+    const st = (o: Partial<CardStatement>): CardStatement => ({
+      month: "2026-01", card: "Roja", due: "2026-02-05", total: { uyu: 100, usd: 0 }, min: { uyu: 20, usd: 0 },
+      paid: { uyu: 100, usd: 0 }, late: { uyu: 0, usd: 0 }, left: { uyu: 0, usd: 0 }, interest: null, status: "FULL", ...o,
+    });
+    const rows = debtByMonth([
+      st({ month: "2026-02", status: "OPEN", paid: null, late: null, left: null }),
+      st({}),
+      st({ card: "Gris", total: { uyu: 50, usd: 3 }, paid: { uyu: 10, usd: 3 }, left: { uyu: 40, usd: 0 }, interest: { uyu: 2, usd: 0 }, status: "BELOW_MIN" }),
+    ]);
+    expect(rows.map((r) => r.month)).toEqual(["2026-01", "2026-02"]);
+    expect(rows[0]).toMatchObject({ total: { uyu: 150, usd: 3 }, paid: { uyu: 110, usd: 3 }, left: { uyu: 40, usd: 0 }, interest: { uyu: 2, usd: 0 }, unknown: [] });
+    expect(rows[0].bad.map((s) => s.card)).toEqual(["Gris"]);
+    // Lo que no se sabe no cuenta como pagado ni como deuda: se avisa.
+    expect(rows[1]).toMatchObject({ total: { uyu: 100, usd: 0 }, paid: null, left: null, interest: null, unknown: ["Roja"] });
+    const open = st({ status: "OPEN" });
+    expect(statementTag(open, "2026-02-05").label).toBe("Por pagar");
+    expect(statementTag(open, "2026-02-06").label).toBe("Sin confirmar");
+    expect(statementTag(st({ status: "LATE" }), "2026-03-01")).toMatchObject({ label: "Pagado tarde", tone: "bad" });
+    expect(statementTag(st({ status: "UNKNOWN" }), "2026-03-01").label).toBe("No se sabe");
   });
   it("AFAP: totales", () => {
     expect(afapTotals([{ date: "2026-06-30", balance: 95, contributed: 100, gain: 5, fees: -10 }])).toEqual({ contributed: 100, gain: 5, fees: -10 });

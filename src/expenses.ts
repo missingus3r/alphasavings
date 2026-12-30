@@ -122,6 +122,11 @@ export function freqLabel(e: Expense): string {
 /** Cuántas veces se paga en un año (para pasarlo a «por mes»). */
 export const timesPerYear = (e: Expense) => (e.freq === "ONCE" ? 0 : e.freq === "MONTHLY" && !(e.months ?? []).length ? 12 : (e.months ?? []).length);
 
+/** Un movimiento viejo de las tarjetas: cuenta en su mes, pero no es algo que se pague siempre (no va en «Todos los gastos»). */
+export const fromCards = (e: Expense) => e.source === "tarjetas";
+/** «Compra» (histórico de las tarjetas), «Automático» o «Manual». */
+export const howOf = (e: Expense) => (fromCards(e) ? "Compra" : e.auto ? "Automático" : "Manual");
+
 /** Dado de baja: tenía fin y ya pasó. */
 export const isEnded = (e: Expense, month: string) => isMonth(e.until) && e.until < month;
 
@@ -263,12 +268,14 @@ export const paidWithOf = (e: Expense) => e.paidWith?.trim() || "Sin definir";
 /**
  * Lugar fijo de cada tipo en la paleta (los 7 que más pesan en un año, el resto va a «Otros»).
  * Depende de los gastos y no del mes que se mira: así un tipo no cambia de color al moverse.
+ * El histórico de las tarjetas son varios años: cuenta por su promedio de un año.
  */
 export function categorySlots(snap: Snapshot, rate: number, slots = 7): Map<string, number> {
   const year = new Map<string, number>();
+  const old = new Set((snap.expenses ?? []).filter((e) => !e.deleted && fromCards(e)).map((e) => e.from)).size;
   for (const e of snap.expenses ?? []) {
     if (e.deleted) continue;
-    const per = e.freq === "ONCE" ? 1 : timesPerYear(e);
+    const per = fromCards(e) ? 12 / Math.max(12, old) : e.freq === "ONCE" ? 1 : timesPerYear(e);
     year.set(categoryOf(e), (year.get(categoryOf(e)) ?? 0) + convert(e.amount, e.currency, "UYU", rate) * per);
   }
   const order = [...year.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es")).map(([k]) => k);

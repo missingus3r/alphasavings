@@ -143,6 +143,14 @@ describe("listas de tipos y tarjetas", () => {
     const s = { ...snap([exp({ category: "IA" })]), expenseLists: [{ id: "listas", categories: ["Hogar"], paidWith: ["PayPal"], updatedAt: 1, deleted: false }] };
     expect(x.listsOf(s)).toEqual({ categories: ["Hogar", "IA"], paidWith: ["PayPal"] });
   });
+  it("el histórico de las tarjetas pesa por su promedio de un año al repartir los colores", () => {
+    const old = Array.from({ length: 24 }, (_, i) => exp({ id: `t${i}`, source: "tarjetas", freq: "ONCE", category: "Súper", amount: 100, from: x.addMonths("2024-01", i) }));
+    // 24 compras de 100 en dos años = 1200 por año, menos que un gasto mensual de 150 (1800 por año).
+    expect(x.categorySlots(snap([...old, exp({ amount: 150 })]), 40).get("Servicios")).toBe(0);
+    expect(x.categorySlots(snap([...old, exp({ amount: 90 })]), 40).get("Súper")).toBe(0);
+    expect(old.map(x.howOf)[0]).toBe("Compra");
+    expect(x.howOf(exp({ auto: false }))).toBe("Manual");
+  });
   it("quién usa cada uno y agregar o quitar sin repetir", () => {
     const s = snap([exp({ paidWith: "PayPal" }), exp({ id: "b", paidWith: "paypal", deleted: true })]);
     expect(x.usersOf(s, "paidWith", "PAYPAL").length).toBe(1);

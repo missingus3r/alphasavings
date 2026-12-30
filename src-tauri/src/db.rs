@@ -155,12 +155,14 @@ pub struct Remote {
     pub unreadable: Vec<String>,
 }
 
-pub async fn read_all(db: &Database) -> Result<Remote, String> {
+/// Lee todo. Los gastos son miles (histórico de las tarjetas) y la sync corre cada 2 minutos: se bajan solo si
+/// cambiaron; si no, lo de Mongo es lo mismo que `local`.
+pub async fn read_all(db: &Database, local: &Snapshot) -> Result<Remote, String> {
     let a = read_coll::<Account>(db, COLL_ACCOUNTS).await?;
     let m = read_coll::<Movement>(db, COLL_MOVEMENTS).await?;
     let g = read_coll::<Goal>(db, COLL_GOALS).await?;
     let s = read_coll::<Settings>(db, COLL_SETTINGS).await?;
-    let e = read_coll::<Expense>(db, COLL_EXPENSES).await?;
+    let e = read_if_changed::<Expense>(db, COLL_EXPENSES, &local.expenses).await?.unwrap_or_else(|| Read { items: local.expenses.clone(), unreadable: vec![] });
     let p = read_coll::<Payment>(db, COLL_PAYMENTS).await?;
     let l = read_coll::<ExpenseLists>(db, COLL_EXPENSE_LISTS).await?;
     let mut unreadable = a.unreadable;
@@ -178,16 +180,20 @@ pub fn fingerprint<T: crate::model::Synced>(items: &[T]) -> (i64, i64) {
     (items.len() as i64, items.iter().map(|x| x.updated_at()).sum())
 }
 
-/// Copia de solo lectura de una colección: la baja entera solo si cambió (la sync corre cada 2 minutos).
-/// `None` = igual que lo local.
-pub async fn mirror<T: DeserializeOwned + Send + Sync + crate::model::Synced>(db: &Database, name: &str, local: &[T]) -> Result<Option<Vec<T>>, String> {
+/// Baja una colección entera solo si cambió (la sync corre cada 2 minutos). `None` = igual que lo local.
+async fn read_if_changed<T: DeserializeOwned + Send + Sync + crate::model::Synced>(db: &Database, name: &str, local: &[T]) -> Result<Option<Read<T>>, String> {
     let sum = vec![doc! { "$group": { "_id": null, "n": { "$sum": 1 }, "t": { "$sum": "$updatedAt" } } }];
     let found: Vec<Document> = db.collection::<Document>(name).aggregate(sum).await.map_err(|e| describe(&e))?.try_collect().await.map_err(|e| describe(&e))?;
     let int = |k: &str| found.first().and_then(|d| d.get(k)).and_then(|v| bson_to_json(v).as_i64()).unwrap_or(0);
     if (int("n"), int("t")) == fingerprint(local) {
         return Ok(None);
     }
-    Ok(Some(read_coll::<T>(db, name).await?.items))
+    Ok(Some(read_coll::<T>(db, name).await?))
+}
+
+/// Copia de solo lectura de una colección. `None` = igual que lo local.
+pub async fn mirror<T: DeserializeOwned + Send + Sync + crate::model::Synced>(db: &Database, name: &str, local: &[T]) -> Result<Option<Vec<T>>, String> {
+    Ok(read_if_changed(db, name, local).await?.map(|r| r.items))
 }
 
 /// El contenido de un archivo de `documentos_archivos`.

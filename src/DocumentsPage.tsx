@@ -5,7 +5,7 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
 import * as d from "./documents";
-import { Head, ShareList } from "./ExpensesPage";
+import { Head, ShareList, some, Two } from "./ExpensesPage";
 import { MONTHS_SHORT, monthLabel } from "./expenses";
 import { Icon, money } from "./Home";
 import type { Doc, DocAmount, DocKind } from "./model";
@@ -146,6 +146,20 @@ function Cards() {
     parts: inYear().flatMap((n) => m.cards.filter((x) => x.name === n).map((x) => ({ name: n, color: color(n), value: d.inPesos(x, usd()) }))),
     note: m.missing.length ? `Falta el resumen de ${m.missing.join(" y ")}` : undefined, query: monthLabel(m.month),
   }));
+  // Cuánto se pagó de cada resumen y cuánto quedó. «Verde» junta sus dos tarjetas, igual que la gráfica de gastos.
+  const debt = createMemo(() => d.debtByMonth((metric("tarjetas")?.statements ?? []).filter((s) => s.month.startsWith(year()))));
+  const owner = (card: string) => order().find((n) => card.startsWith(n)) ?? card;
+  const owed = (r: d.DebtRow, n: string) => r.list.filter((s) => owner(s.card) === n).reduce((t, s) => t + (s.left ? d.inPesos(s.left, usd()) : 0), 0);
+  const debtors = () => order().filter((n) => debt().some((r) => owed(r, n) > 0));
+  const debtBars = () => debt().map((r): Bar => ({
+    key: r.month, label: MONTHS_SHORT[Number(r.month.slice(5)) - 1], name: `Quedó sin pagar del resumen de ${monthLabel(r.month)}`, total: r.left ? d.inPesos(r.left, usd()) : 0,
+    parts: debtors().map((n) => ({ name: n, color: color(n), value: owed(r, n) })),
+    note: r.unknown.length ? `No se sabe cuánto se pagó de ${r.unknown.join(" y ")}` : undefined, query: monthLabel(r.month),
+  }));
+  const sumDebt = (k: "paid" | "interest") => debt().reduce((s, r) => s + (r[k] ? d.inPesos(r[k]!, usd()) : 0), 0);
+  const bad = () => debt().flatMap((r) => r.bad);
+  const full = () => debt().flatMap((r) => r.list).filter((s) => s.status === "FULL" || s.status === "ZERO").length;
+  const known = () => debt().flatMap((r) => r.list).filter((s) => s.paid).length;
   return (
     <Show when={months().length}>
       <Hero label={`Gastos con tarjeta en ${monthLabel(last().month)}${last().missing.length ? ` (falta el resumen de ${last().missing.join(" y ")})` : ""}`} value={d.monthTotal(last(), usd())}>
@@ -182,6 +196,36 @@ function Cards() {
           </div>
         </Show>
       </section>
+      <Show when={debt().length}>
+        <section class="ledger">
+          <Head title={`Pagos y deuda en ${year()}`} fold="doc:debt" note="cuánto pagaste de cada resumen y cuánto quedó" />
+          <Show when={!expFolded("doc:debt")}>
+            <div class="stats">
+              <div><small>Pagado a las tarjetas</small><b class="num">{money(sumDebt("paid"), "UYU")}</b></div>
+              <div><small>Intereses por no pagar todo</small><b class="num">{money(sumDebt("interest"), "UYU")}</b></div>
+              <div><small>Resúmenes pagados enteros</small><b class="num">{full()} de {known()}</b></div>
+              <div><small>Tarde o menos del mínimo</small><b class="num">{bad().length}</b><small>{bad().map((s) => `${s.card} (${MONTHS_SHORT[Number(s.month.slice(5)) - 1]})`).join(", ")}</small></div>
+            </div>
+            <Show when={debtors().length}>
+              <div class="chart">
+                <div class="chart-legend"><span class="muted">Lo que quedó sin pagar de cada mes</span><For each={debtors()}>{(n) => <span><i style={{ background: color(n) }} />{n}</span>}</For></div>
+                <Bars bars={debtBars()} label={`Lo que quedó sin pagar por mes en ${year()}`} />
+              </div>
+            </Show>
+            <div class="hist-table doc-table" role="table">
+              <div class="hist-tr hist-th doc-tr5" role="row"><span>Resumen</span><span>Total</span><span>Pagaste</span><span>Quedó sin pagar</span><span>Interés</span></div>
+              <For each={[...debt()].reverse()} keyed={(r) => r.month}>
+                {(r) => (
+                  <div class="hist-tr doc-tr5" role="row">
+                    <span><span class="hist-month">{monthLabel(r().month)}</span><Show when={r().unknown.length}> <small class="muted">sin contar pagos de {r().unknown.join(" y ")}</small></Show></span>
+                    <Two v={r().total} /><Two v={r().paid} /><Two v={r().left} class={some(r().left) ? "down" : ""} /><Two v={r().interest} />
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+        </section>
+      </Show>
     </Show>
   );
 }

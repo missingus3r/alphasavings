@@ -188,7 +188,8 @@ impl Core {
         self.set_status(SyncStatus { state: "running".into(), ..self.status() });
         let result: Result<Option<Snapshot>, String> = async {
             let d = self.database().await?;
-            let remote = db::read_all(&d).await?;
+            let before = self.data.lock().unwrap().clone();
+            let remote = db::read_all(&d, &before).await?;
             let (merged, changed) = {
                 let mut data = self.data.lock().unwrap();
                 let merged = model::merge(&data, &remote.snap);

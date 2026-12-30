@@ -2,7 +2,7 @@
 // las cuentas de cada sección. Todo puro (sin la tienda), para poder probarlo.
 import { convert } from "./calc";
 import { MONTHS, MONTHS_SHORT, monthLabel, type Share } from "./expenses";
-import type { AfapPoint, CardMonth, Doc, DocAmount, DocFile, DocKind, SalaryYear, TwoCur } from "./model";
+import type { AfapPoint, CardMonth, CardStatement, Doc, DocAmount, DocFile, DocKind, SalaryYear, TwoCur } from "./model";
 
 export const SECTIONS: [DocKind, string][] = [["SALARY", "Sueldo"], ["CARD", "Tarjetas"], ["AFAP", "AFAP"], ["RECEIPT", "Comprobantes"]];
 
@@ -83,6 +83,45 @@ export function missingLabel(months: CardMonth[]): string {
   const m = new Map<string, string[]>();
   for (const x of months) for (const n of x.missing) m.set(n, [...(m.get(n) ?? []), MONTHS_SHORT[Number(x.month.slice(5)) - 1]]);
   return [...m.entries()].map(([n, l]) => `${n} (${l.join(", ")})`).join(", ");
+}
+
+// ---- Resúmenes: cuánto se pagó de cada uno y cuánto quedó.
+
+/** Lo que dice la etiqueta de un resumen, con qué color y la explicación. `today` ISO. */
+export function statementTag(s: CardStatement, today: string): { label: string; tone: "good" | "bad" | "plain"; title: string } {
+  switch (s.status) {
+    case "FULL": return { label: "Pagado entero", tone: "good", title: "Se pagó todo el resumen" };
+    case "PARTIAL": return { label: "Pagado en parte", tone: "plain", title: "Se pagó el mínimo o más, y el resto pasó al mes siguiente con intereses" };
+    case "LATE": return { label: "Pagado tarde", tone: "bad", title: "El mínimo se pagó después del vencimiento" };
+    case "BELOW_MIN": return { label: "Menos del mínimo", tone: "bad", title: "No se llegó a pagar el mínimo en pesos o en dólares" };
+    case "MOVED": return { label: "Pasó a otra tarjeta", tone: "plain", title: "Esa tarjeta se dejó de usar y el saldo pasó a otra" };
+    case "ZERO": return { label: "Sin deuda", tone: "good", title: "El resumen vino en cero" };
+    case "OPEN": return s.due && s.due < today
+      ? { label: "Sin confirmar", tone: "plain", title: "Ya venció, pero todavía no llegó el resumen siguiente, que es donde figura el pago" }
+      : { label: "Por pagar", tone: "plain", title: "El pago va a figurar en el resumen siguiente" };
+    default: return { label: "No se sabe", tone: "plain", title: "Falta el resumen siguiente, que es donde figura el pago" };
+  }
+}
+
+export interface DebtRow { month: string; total: TwoCur; paid: TwoCur | null; left: TwoCur | null; interest: TwoCur | null; list: CardStatement[]; unknown: string[]; bad: CardStatement[] }
+const add = (a: TwoCur, b: TwoCur): TwoCur => ({ uyu: a.uyu + b.uyu, usd: a.usd + b.usd });
+/** Suma lo que se sabe; si no se sabe nada, null. */
+const addKnown = (a: TwoCur | null, b: TwoCur | null) => (a && b ? add(a, b) : a ?? b);
+
+/** Los resúmenes juntados por mes. Los que no se sabe cuánto se pagó suman solo en el total, y van en `unknown`; si no se sabe de ninguno, null (no cero). */
+export function debtByMonth(list: CardStatement[]): DebtRow[] {
+  const zero = { uyu: 0, usd: 0 };
+  const m = new Map<string, DebtRow>();
+  for (const s of list) {
+    const r = m.get(s.month) ?? { month: s.month, total: zero, paid: null, left: null, interest: null, list: [], unknown: [], bad: [] };
+    m.set(s.month, {
+      month: s.month, total: add(r.total, s.total), paid: addKnown(r.paid, s.paid), left: addKnown(r.left, s.left), interest: addKnown(r.interest, s.interest),
+      list: [...r.list, s],
+      unknown: s.status === "OPEN" || s.status === "UNKNOWN" ? [...r.unknown, s.card] : r.unknown,
+      bad: s.status === "LATE" || s.status === "BELOW_MIN" ? [...r.bad, s] : r.bad,
+    });
+  }
+  return [...m.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
 
 export const afapTotals = (points: AfapPoint[]) => points.reduce((s, p) => ({ contributed: s.contributed + p.contributed, gain: s.gain + p.gain, fees: s.fees + p.fees }), { contributed: 0, gain: 0, fees: 0 });

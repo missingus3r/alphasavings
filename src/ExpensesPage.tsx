@@ -4,10 +4,11 @@
 import { createMemo, createRoot, createSignal, deep, For, Show, snapshot } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
+import { debtByMonth, shortDate, statementTag } from "./documents";
 import * as x from "./expenses";
 import { CurrencyTag, Icon, money } from "./Home";
-import type { Currency, Snapshot } from "./model";
-import { data, endedOpen, expFolded, expMonth, rate, setExpMonth, setPayment, toggleEndedOpen, toggleExpFolded, today, usd } from "./store";
+import type { CardStatement, Currency, Expense, Snapshot, TwoCur } from "./model";
+import { data, endedOpen, expFolded, expMonth, metrics, rate, setExpMonth, setPayment, toggleEndedOpen, toggleExpFolded, today, usd } from "./store";
 import { open } from "./ui";
 import { NoteLine } from "./Note";
 
@@ -176,10 +177,10 @@ function EntryRow(props: { e: x.Entry }) {
       </span>
       <span class="exp-name">
         <b>{ex().name}</b>
-        <small><Swatch cat={x.categoryOf(ex())} />{x.categoryOf(ex())}<Show when={ex().freq !== "MONTHLY" || ex().months.length}> · {x.freqLabel(ex())}</Show></small>
+        <small><Swatch cat={x.categoryOf(ex())} />{x.categoryOf(ex())}<Show when={!x.fromCards(ex()) && (ex().freq !== "MONTHLY" || ex().months.length)}> · {x.freqLabel(ex())}</Show></small>
       </span>
       <span class="exp-how">
-        <b>{ex().auto ? "Automático" : "Manual"}</b>
+        <b>{x.howOf(ex())}</b>
         <small class={{ dim: !ex().paidWith }}>{x.paidWithOf(ex())}</small>
       </span>
       <span class="exp-amount">
@@ -195,8 +196,9 @@ type Filter = "all" | "pending" | "auto" | "manual";
 
 // ---- Todos los gastos (la lista de lo que se paga, sin mirar el mes).
 
-function ExpenseRow(props: { id: string }) {
-  const e = () => data.expenses!.find((y) => y.id === props.id)!;
+/** Recibe el gasto ya encontrado: buscarlo por id en cada campo, con miles de gastos, colgaba la ventana. */
+function ExpenseRow(props: { e: Expense }) {
+  const e = () => props.e;
   const month = () => x.monthOf(today());
   const notYet = () => x.isMonth(e().from) && e().from > month();
   return (
@@ -226,20 +228,20 @@ function ExpenseRow(props: { id: string }) {
 
 function AllExpenses() {
   const month = () => x.monthOf(today());
-  const live = createMemo(() => (data.expenses ?? []).filter((e) => !e.deleted));
-  const active = () => live().filter((e) => !x.isEnded(e, month()));
-  const ended = () => live().filter((e) => x.isEnded(e, month()));
+  // El histórico de las tarjetas (miles de compras sueltas) no va en esta lista: se ve en cada mes.
+  const all = createMemo(() => (expData().expenses ?? []).filter((e) => !e.deleted));
+  const live = createMemo(() => all().filter((e) => !x.fromCards(e)));
+  const old = () => all().length - live().length;
+  const active = createMemo(() => live().filter((e) => !x.isEnded(e, month())));
+  const ended = createMemo(() => live().filter((e) => x.isEnded(e, month())));
   const groups = createMemo(() => {
-    const m = new Map<string, string[]>();
+    const m = new Map<string, Expense[]>();
     const sorted = [...active()].sort((a, b) => (x.dueDay(a.day) ?? 99) - (x.dueDay(b.day) ?? 99) || a.name.localeCompare(b.name, "es"));
-    for (const e of sorted) m.set(x.categoryOf(e), [...(m.get(x.categoryOf(e)) ?? []), e.id]);
+    for (const e of sorted) m.set(x.categoryOf(e), [...(m.get(x.categoryOf(e)) ?? []), e]);
     // Los tipos en el orden de sus colores (el que más pesa primero).
     return [...m.entries()].sort((a, b) => (slots().get(a[0]) ?? 99) - (slots().get(b[0]) ?? 99) || a[0].localeCompare(b[0], "es"));
   });
-  const perMonth = (ids: string[]) => ids.reduce((s, id) => {
-    const e = live().find((y) => y.id === id)!;
-    return s + (c.convert(e.amount, e.currency, "UYU", usd()) * x.timesPerYear(e)) / 12;
-  }, 0);
+  const perMonth = (list: Expense[]) => list.reduce((s, e) => s + (c.convert(e.amount, e.currency, "UYU", usd()) * x.timesPerYear(e)) / 12, 0);
   return (
     <section class="ledger">
       <Head title="Todos los gastos" fold="all" note={live().length ? `${active().length} vigentes, por tipo` : undefined}>
@@ -249,12 +251,12 @@ function AllExpenses() {
       <Show when={!expFolded("all")}>
       <Show when={live().length} fallback={<p class="ledger-empty">Cargá lo que pagás todos los meses o algunas veces al año: servicios, suscripciones, la cuota del auto. Para cada uno, el monto, la moneda, el día y con qué tarjeta o cuenta.</p>}>
         <For each={groups()}>
-          {([cat, ids]) => (
+          {([cat, list]) => (
             <div class="exp-group">
               <button type="button" class="exp-group-head" aria-expanded={!expFolded(`cat:${cat}`) ? "true" : "false"} title={expFolded(`cat:${cat}`) ? "Mostrar" : "Plegar"} onClick={() => toggleExpFolded(`cat:${cat}`)}>
-                <Icon d={expFolded(`cat:${cat}`) ? PATHS.down : PATHS.up} size={18} /><Swatch cat={cat} /><b>{cat}</b><span class="muted">{ids.length}</span><span class="grow" /><span class="num muted">{money(perMonth(ids), "UYU")} por mes</span>
+                <Icon d={expFolded(`cat:${cat}`) ? PATHS.down : PATHS.up} size={18} /><Swatch cat={cat} /><b>{cat}</b><span class="muted">{list.length}</span><span class="grow" /><span class="num muted">{money(perMonth(list), "UYU")} por mes</span>
               </button>
-              <Show when={!expFolded(`cat:${cat}`)}><div class="rows"><For each={ids}>{(id) => <ExpenseRow id={id} />}</For></div></Show>
+              <Show when={!expFolded(`cat:${cat}`)}><div class="rows"><For each={list} keyed={(e) => e.id}>{(e) => <ExpenseRow e={e()} />}</For></div></Show>
             </div>
           )}
         </For>
@@ -264,12 +266,67 @@ function AllExpenses() {
               <Icon d={endedOpen() ? PATHS.up : PATHS.down} />
               <span>Dados de baja ({ended().length})</span>
             </button>
-            <Show when={endedOpen()}><div class="rows"><For each={ended()}>{(e) => <ExpenseRow id={e.id} />}</For></div></Show>
+            <Show when={endedOpen()}><div class="rows"><For each={ended()} keyed={(e) => e.id}>{(e) => <ExpenseRow e={e()} />}</For></div></Show>
           </div>
         </Show>
       </Show>
+      <Show when={old()}><p class="old-note">Además hay {old().toLocaleString("es-UY")} compras viejas de las tarjetas: se ven en cada mes, no en esta lista.</p></Show>
       </Show>
     </section>
+  );
+}
+
+// ---- Tarjetas del mes: cuánto había que pagar de cada resumen, cuánto se pagó y cuánto quedó.
+
+/** Pesos y, debajo, dólares. */
+export function Two(props: { v: TwoCur | null; class?: string }) {
+  return (
+    <span class={["num two", props.class]}>
+      <Show when={props.v} fallback="—">
+        {(v) => <><Show when={v().uyu || !v().usd}><span>{money(v().uyu, "UYU")}</span></Show><Show when={v().usd}><span>{money(v().usd, "USD")}</span></Show></>}
+      </Show>
+    </span>
+  );
+}
+export const some = (v: TwoCur | null) => !!v && (v.uyu > 0 || v.usd > 0);
+
+function StatementRow(props: { s: CardStatement }) {
+  const tag = () => statementTag(props.s, today());
+  return (
+    <div class="hist-tr stmt-tr" role="row">
+      <span class="exp-name"><b>{props.s.card}</b><Show when={props.s.due}><small>{props.s.due! < today() ? "venció" : "vence"} el {shortDate(props.s.due!)}</small></Show></span>
+      <Two v={props.s.total} />
+      <Two v={props.s.min} />
+      <Two v={props.s.paid} class="up" />
+      <Two v={props.s.left} class={some(props.s.left) ? "down" : ""} />
+      <Two v={props.s.interest} />
+      <span class="stmt-tag"><span class={["state-pill", { "state-paid": tag().tone === "good", "state-late": tag().tone === "bad" }]} title={tag().title}>{tag().label}</span></span>
+    </div>
+  );
+}
+
+function Statements() {
+  const list = createMemo(() => (metrics().find((m) => m.id === "tarjetas" && !m.deleted)?.statements ?? []).filter((s) => s.month === expMonth()));
+  const sum = () => debtByMonth(list())[0];
+  return (
+    <Show when={list().length}>
+      <section class="ledger">
+        <Head title="Resúmenes de las tarjetas" fold="statements" note="cuánto pagaste de cada uno y cuánto quedó" />
+        <Show when={!expFolded("statements")}>
+          <div class="hist-table" role="table">
+            <div class="hist-tr hist-th stmt-tr" role="row"><span>Tarjeta</span><span>Total</span><span>Mínimo</span><span>Pagaste</span><span>Quedó sin pagar</span><span title="Lo que te cobraron por lo que quedó sin pagar">Interés</span><span>Estado</span></div>
+            <For each={list()} keyed={(s) => s.card}>{(s) => <StatementRow s={s()} />}</For>
+            <Show when={list().length > 1 && sum()}>
+              {(t) => (
+                <div class="hist-tr stmt-tr stmt-sum" role="row">
+                  <b>Entre todas</b><Two v={t().total} /><span /><Two v={t().paid} /><Two v={t().left} class={some(t().left) ? "down" : ""} /><Two v={t().interest} /><small class="muted">{t().unknown.length ? `sin contar ${t().unknown.join(" y ")}` : ""}</small>
+                </div>
+              )}
+            </Show>
+          </div>
+        </Show>
+      </section>
+    </Show>
   );
 }
 
@@ -349,7 +406,7 @@ function Metrics(props: { year: string; rows: x.MonthRow[]; yearList: x.Entry[];
   const used = () => props.rows.filter((r) => r.totals.count > 0);
   const top = () => [...used()].sort((a, b) => b.totals.inUYU - a.totals.inUYU)[0];
   const low = () => [...used()].sort((a, b) => a.totals.inUYU - b.totals.inUYU)[0];
-  const fixed = () => x.groupBy(list(), (e) => (e.expense.freq === "MONTHLY" && !e.expense.months.length ? "Todos los meses" : "Algunos meses"), usd());
+  const fixed = () => x.groupBy(list(), (e) => (x.fromCards(e.expense) ? "Compras sueltas" : e.expense.freq === "MONTHLY" && !e.expense.months.length ? "Todos los meses" : "Algunos meses"), usd());
   return (
     <section class="ledger">
       <Head title={`Métricas de ${props.year}`} fold="metrics" note="todo pasado a pesos al dólar de hoy">
@@ -369,7 +426,7 @@ function Metrics(props: { year: string; rows: x.MonthRow[]; yearList: x.Entry[];
       <div class="shares">
         <ShareList title="Por tipo" items={x.groupBy(list(), (e) => x.categoryOf(e.expense), usd())} color={catColor} />
         <ShareList title="Por tarjeta o cuenta" items={x.groupBy(list(), (e) => x.paidWithOf(e.expense), usd())} />
-        <ShareList title="Automático o manual" items={x.groupBy(list(), (e) => (e.expense.auto ? "Automático" : "Manual"), usd())} />
+        <ShareList title="Cómo se paga" items={x.groupBy(list(), (e) => x.howOf(e.expense), usd())} />
         <ShareList title="Fijos o eventuales" items={fixed()} />
         <ShareList title="Los que más pesan" noCount items={(() => {
           const t = x.topExpenses(list(), usd(), 6);
@@ -444,6 +501,7 @@ export function Expenses() {
   return (
     <div class="home modern expenses">
       <Hero t={t()} year={yt()} yearName={year()} avg={yt().inUYU / usedMonths()} list={list()} filter={cat()} onFilter={setCat} />
+      <Statements />
       <section class="ledger">
         <Head title={x.monthLabel(expMonth()).replace(/^./, (l) => l.toUpperCase())} fold="month" note={list().length ? `${list().length} gastos${pendingCount() ? `, ${pendingCount()} para pagar a mano` : ""}` : undefined}>
           <Show when={cat()}><button type="button" class="chip on" title="Mostrar todos los tipos" onClick={() => setCat(null)}>{cat()} ✕</button></Show>

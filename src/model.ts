@@ -101,7 +101,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = { id: "app", emergencyPct: 0, floorPct: 50, updatedAt: 0, deleted: false };
 
-// ---- Gastos recurrentes (colecciones `gastos` y `gastos_pagos`; por ahora solo el escritorio las usa).
+// ---- Gastos (colecciones `gastos` y `gastos_pagos`).
 export type ExpenseFreq = "MONTHLY" | "EVENTUAL" | "ONCE";
 
 /** Un precio que rige desde un mes: así el histórico no cambia cuando sube una suscripción. */
@@ -138,6 +138,8 @@ export interface Expense {
   until: string | null;
   prices: PricePoint[];
   note: string;
+  /** "tarjetas": un movimiento del histórico de las tarjetas (lo carga un programa aparte). Los de siempre no lo traen. */
+  source?: string;
   createdAt: number;
   updatedAt: number;
   deleted: boolean;
@@ -197,6 +199,28 @@ export interface TwoCur { uyu: number; usd: number }
 export interface SalaryYear { year: number; months: number; net: number; stage?: string }
 export interface CardMonth { month: string; cards: (TwoCur & { name: string })[]; categories: (TwoCur & { name: string })[]; financial: TwoCur; missing: string[] }
 export interface CardBalance extends TwoCur { name: string; month: string; due: string | null }
+/**
+ * Qué pasó con cada resumen: FULL (pagado entero), PARTIAL (se pagó una parte y el resto quedó financiado), LATE (el
+ * mínimo se pagó después de vencer), BELOW_MIN (no se llegó al mínimo), OPEN (el último: los pagos todavía no figuran),
+ * UNKNOWN (falta el resumen siguiente, que es donde figuran los pagos), MOVED (el saldo pasó a otra tarjeta) o ZERO.
+ */
+export type StatementState = "FULL" | "PARTIAL" | "LATE" | "BELOW_MIN" | "OPEN" | "UNKNOWN" | "MOVED" | "ZERO";
+export interface CardStatement {
+  /** "AAAA-MM" del resumen. */
+  month: string;
+  card: string;
+  due: string | null;
+  total: TwoCur;
+  min: TwoCur;
+  /** Lo que se pagó de ese resumen, y cuánto de eso fue después del vencimiento. null = no se sabe. */
+  paid: TwoCur | null;
+  late: TwoCur | null;
+  /** Lo que quedó sin pagar. */
+  left: TwoCur | null;
+  /** El interés que cobraron por eso. */
+  interest: TwoCur | null;
+  status: StatementState;
+}
 export interface AfapPoint { date: string; balance: number; contributed: number; gain: number; fees: number }
 /** Colección `metricas`: un documento por `id` ("sueldo", "tarjetas", "afap"), cada uno con lo suyo. */
 export interface Metric {
@@ -204,6 +228,7 @@ export interface Metric {
   years?: SalaryYear[];
   months?: CardMonth[];
   balances?: CardBalance[];
+  statements?: CardStatement[];
   points?: AfapPoint[];
   updatedAt: number;
   deleted: boolean;
