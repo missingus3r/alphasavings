@@ -29,6 +29,9 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
   - Si sube un precio, el monto nuevo **rige desde el mes que elijas** y los meses de antes no cambian.
   - Los **tipos** y las **tarjetas o cuentas** se eligen de listas a las que se les agrega o se les quita (botón «Tipos y tarjetas»); cada sección y cada tipo se puede **plegar** y queda así.
   - **Métricas** del año (total, promedio por mes, mes más caro y más barato, gráfico mes a mes de pesos y dólares, por tipo, por tarjeta o cuenta, automático o manual, fijos o eventuales, los que más pesan) y el **histórico por mes**.
+- **Documentos** (pestaña aparte): recibos de sueldo, resúmenes de tarjeta, estados de la AFAP y comprobantes, por año, con buscador por mes, lugar o monto y un botón para **abrir cada archivo** (PDF, foto o planilla).
+  - Arriba, las métricas de cada sección: lo cobrado por año y su promedio por mes; los gastos con tarjeta por mes, por tipo y por tarjeta, con intereses y comisiones; y el saldo de la AFAP por semestre, con aportes y rentabilidad.
+  - Es de **solo lectura**: los documentos los carga un programa aparte (ver [Documentos](#documentos)). Cada archivo se baja la primera vez que se abre y queda en la PC.
 - **Funciona sin conexión**: todo se guarda primero en la PC y se sincroniza al abrir, 1,5 s después de cada cambio, cada 2 minutos y al cerrar.
 
 | Detalle de un plazo fijo | Ajustes y conexión |
@@ -38,6 +41,8 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
 ![Inicio moderno, tema claro](docs/inicio-claro.png)
 
 ![Inicio clásico, tema Grafito](docs/inicio-clasica.png)
+
+![Documentos](docs/documentos.png)
 
 *Las capturas usan datos inventados.*
 
@@ -87,6 +92,16 @@ Aunque la URI traiga otro nombre de base, siempre se usa `ahorros`. Si en Atlas 
 ### Cómo se sincroniza
 
 Cada cosa tiene `updatedAt` (ms) y `deleted`. La sincronización baja todo, mezcla por `id` quedándose con la versión más nueva, guarda y sube con `ReplaceOne` + `upsert` lo que la PC tiene más nuevo o Mongo no tiene. Borrar es marcar `deleted: true`, así el borrado también viaja. Un documento de Mongo que no se puede leer no se pisa nunca.
+
+### Documentos
+
+La pestaña Documentos muestra lo que haya en tres colecciones más de la misma base, que se llenan con un programa propio. La app las copia cuando cambian y nunca escribe en ellas:
+
+- `documentos`: `_id` = `id`, `kind` (`SALARY`, `CARD`, `AFAP` o `RECEIPT`), `entity`, `title`, `month` (`AAAA-MM`), `date` (ISO o null), `amounts` (`[{ label, value, currency }]`, el primer rótulo va grande), `files` (`[{ id, name, mime, size }]`), `note`, `updatedAt` y `deleted`.
+- `documentos_archivos`: `_id` = sha256 del contenido (el `id` de `files`) y `data` (binario, hasta 16 MB). Se abren solo PDF, JPG, PNG, CSV y XLSX, y antes se revisa que el contenido coincida con su sha256.
+- `metricas`: `sueldo` (`years: [{ year, months, net, stage }]`), `tarjetas` (`months: [{ month, cards, categories, financial, missing }]` y `balances`) y `afap` (`points: [{ date, balance, contributed, gain, fees }]`), con `updatedAt`.
+
+Los archivos quedan en la base de MongoDB: si está en la nube, están en la nube.
 
 ## Licencia
 

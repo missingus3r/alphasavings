@@ -637,3 +637,44 @@ button.hist-tr:hover { background: color-mix(in srgb, var(--surface) 70%, transp
   color: var(--text2); background: var(--surface2); border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 9px; overflow-x: auto;
 }
+
+/* ---- Documentos: la libreta de siempre, con los archivos a la derecha de cada fila. */
+.doc-sections { flex-wrap: wrap; }
+.doc-sections button { flex: 0 1 auto; padding: 8px 16px; font-size: 15px; }
+.doc-count { opacity: 0.75; font-size: 13px; margin-left: 4px; }
+.thin-bar { position: relative; width: min(24px, 70%); }
+.thin-bar .bar-value { top: auto; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); }
+.thin-bar .bar-value + i { border-radius: 4px 4px 0 0; }
+.doc-table { margin-top: 34px; }
+.doc-tr5 { grid-template-columns: minmax(130px, 1.2fr) repeat(4, minmax(90px, 1fr)); }
+.doc-missing { margin: 34px 0 -14px; color: var(--text2); font-size: 13px; }
+.doc-search { display: flex; align-items: center; gap: 6px; width: min(340px, 50vw); }
+.doc-list { scroll-margin-top: 12px; }
+.doc-row { display: grid; grid-template-columns: 52px minmax(200px, 1.4fr) minmax(220px, 1.4fr) minmax(120px, auto); align-items: center; gap: 6px 22px; padding: 10px; border-bottom: 1px solid var(--line); }
+.doc-row .exp-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-row .exp-amount small { text-align: right; }
+.doc-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+@media (max-width: 900px) {
+  .doc-row { grid-template-columns: 44px 1fr; }
+  .doc-row .exp-amount { grid-column: 2; align-items: flex-start; }
+  .doc-row .exp-amount small { text-align: left; }
+  .doc-files { grid-column: 2; justify-content: flex-start; }
+  .doc-tr5 { grid-template-columns: 1.2fr repeat(3, 1fr); }
+  .doc-table .hist-tr > :nth-child(5) { display: block; }
+  .doc-table .hist-tr > :nth-child(2) { display: none; }
+}
+/* Ventana angosta: los botones de la ventana quedan siempre a la vista; si no entran, las pestañas se corren. */
+.winbtns, .eye-btn { flex: none; }
+.tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+@media (max-width: 760px) {
+  .titlebar { gap: 4px; padding-left: 6px; }
+  .tabs button { padding: 6px 8px; }
+  .sync { padding: 6px; }
+  .sync .sync-text { display: none; }
+  .winbtn { width: 34px; }
+}
+@media (max-width: 640px) {
+  .documents .ledger-head { flex-wrap: wrap; }
+  .documents .ledger-head h2 { flex: none; }
+  .doc-search { width: 100%; }
+}

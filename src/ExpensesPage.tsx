@@ -49,7 +49,7 @@ function Swatch(props: { cat: string }) {
 }
 
 /** Encabezado de sección. Con `fold`, el título pliega y despliega la sección (y se recuerda). */
-function Head(props: { title: string; note?: string; fold?: string; children?: JSX.Element }) {
+export function Head(props: { title: string; note?: string; fold?: string; children?: JSX.Element }) {
   return (
     <div class="ledger-head">
       <Show when={props.fold} fallback={<h2>{props.title}</h2>}>
@@ -325,7 +325,7 @@ function YearChart(props: { rows: x.MonthRow[] }) {
   );
 }
 
-function ShareList(props: { title: string; items: x.Share[]; color?: (k: string) => string; noCount?: boolean }) {
+export function ShareList(props: { title: string; items: x.Share[]; color?: (k: string) => string; noCount?: boolean }) {
   return (
     <div class="share">
       <h4>{props.title}</h4>

@@ -2,6 +2,7 @@ pub mod commands;
 pub mod config;
 pub mod core;
 pub mod db;
+pub mod documents;
 pub mod model;
 pub mod updates;
 
@@ -27,6 +28,7 @@ pub fn run() {
             commands::test_connection,
             commands::save_uri,
             commands::app_info,
+            documents::open_document,
             updates::update_status,
             updates::update_retry,
             updates::update_open_log

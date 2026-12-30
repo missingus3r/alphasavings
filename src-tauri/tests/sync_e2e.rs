@@ -88,5 +88,34 @@ async fn two_pcs_and_a_phone_stay_in_sync() {
     b.sync().await;
     assert!(b.snapshot().accounts[0].deleted);
 
+    // Documentos: los carga otro programa; la app los copia, no los sube, y baja el archivo al abrirlo.
+    let content = b"%PDF-1.4 de prueba".to_vec();
+    let id = alphasavings_lib::documents::sha256(&content);
+    let raw = |id: &str, data: &[u8]| doc! { "_id": id, "mime": "application/pdf", "data": mongodb::bson::Binary { subtype: mongodb::bson::spec::BinarySubtype::Generic, bytes: data.to_vec() } };
+    let files = db.collection::<mongodb::bson::Document>("documentos_archivos");
+    let bad = "0".repeat(64);
+    files.insert_one(raw(&id, &content)).await.unwrap();
+    files.insert_one(raw(&bad, b"otra cosa")).await.unwrap();
+    let docs = db.collection::<mongodb::bson::Document>("documentos");
+    let one = |t: i64, title: &str| doc! { "_id": "d1", "id": "d1", "kind": "SALARY", "title": title, "month": "2026-01", "amounts": [{ "label": "Líquido", "value": 1000.0, "currency": "UYU" }],
+        "files": [{ "id": id.as_str(), "name": "Recibo, enero.pdf", "mime": "application/pdf", "size": 18_i32 }, { "id": bad.as_str(), "name": "roto.pdf", "mime": "application/pdf", "size": 9_i32 }], "updatedAt": t, "deleted": false };
+    docs.insert_one(one(10, "Sueldo")).await.unwrap();
+    db.collection::<mongodb::bson::Document>("metricas").insert_one(doc! { "_id": "sueldo", "id": "sueldo", "years": [{ "year": 2026_i32, "net": 1000.0 }], "updatedAt": 10_i64 }).await.unwrap();
+    let snap = a.sync().await.1.expect("llegaron documentos");
+    assert_eq!((snap.documents.len(), snap.documents[0].title.as_str(), snap.metrics.len()), (1, "Sueldo", 1));
+    assert_eq!(snap.accounts.len(), 1, "lo demás sigue igual");
+    assert!(a.sync().await.1.is_none(), "sin cambios no se vuelve a bajar");
+    let path = a.document_file(&id).await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), content);
+    std::fs::write(&path, b"pisado").unwrap();
+    assert_eq!(std::fs::read(a.document_file(&id).await.unwrap()).unwrap(), content, "una copia local rota se baja de nuevo");
+    assert!(a.document_file(&bad).await.unwrap_err().contains("no coincide"));
+    assert!(a.document_file(&"1".repeat(64)).await.is_err(), "solo archivos de documentos conocidos");
+    docs.replace_one(doc! { "_id": "d1" }, one(20, "Sueldo corregido")).await.unwrap();
+    assert_eq!(a.sync().await.1.unwrap().documents[0].title, "Sueldo corregido");
+    docs.delete_one(doc! { "_id": "d1" }).await.unwrap();
+    assert!(a.sync().await.1.unwrap().documents.is_empty());
+    assert_eq!(docs.count_documents(doc! {}).await.unwrap(), 0, "la app no vuelve a subir lo que se sacó de la base");
+
     db.drop().await.unwrap();
 }

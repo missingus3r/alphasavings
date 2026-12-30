@@ -40,6 +40,9 @@ export function TitleBar() {
         <button type="button" class={{ on: page() === "expenses" }} onClick={() => setPage("expenses")}>
           Gastos
         </button>
+        <button type="button" class={{ on: page() === "documents" }} onClick={() => setPage("documents")}>
+          Documentos
+        </button>
         <button type="button" class={{ on: page() === "settings" }} onClick={() => setPage("settings")}>
           Ajustes
         </button>

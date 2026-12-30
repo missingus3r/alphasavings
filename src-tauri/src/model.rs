@@ -21,6 +21,12 @@ pub const COLL_PAYMENTS: &str = "gastos_pagos";
 /// Las listas de tipos y de tarjetas o cuentas de Gastos: un solo documento, `_id` = "listas".
 pub const COLL_EXPENSE_LISTS: &str = "gastos_listas";
 pub const EXPENSE_LISTS_ID: &str = "listas";
+/// Documentos (recibos, resúmenes de tarjeta…). Los carga un programa aparte: la app los lee y nunca los sube.
+pub const COLL_DOCS: &str = "documentos";
+/// Los archivos de esos documentos (`_id` = sha256 del contenido). No se sincronizan: se bajan al abrirlos.
+pub const COLL_DOC_FILES: &str = "documentos_archivos";
+/// Números ya calculados para la pestaña Documentos (sueldo por año, tarjetas por mes, AFAP).
+pub const COLL_METRICS: &str = "metricas";
 
 fn uyu() -> String {
     "UYU".into()
@@ -275,6 +281,76 @@ pub struct ExpenseLists {
     pub extra: Map<String, Value>,
 }
 
+/// Un monto de un documento: «Líquido», «Total a pagar»…
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocAmount {
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub value: f64,
+    #[serde(default = "uyu")]
+    pub currency: String,
+}
+
+/// Un archivo de un documento. `id` = sha256 del contenido, en hexadecimal.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DocFile {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub mime: String,
+    #[serde(default)]
+    pub size: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Doc {
+    pub id: String,
+    /// "SALARY", "CARD", "AFAP" o "RECEIPT".
+    #[serde(default)]
+    pub kind: String,
+    /// Quién lo emitió.
+    #[serde(default)]
+    pub entity: String,
+    #[serde(default)]
+    pub title: String,
+    /// "AAAA-MM".
+    #[serde(default)]
+    pub month: String,
+    /// Fecha de pago o vencimiento (ISO), si se conoce.
+    #[serde(default)]
+    pub date: Option<String>,
+    #[serde(default)]
+    pub amounts: Vec<DocAmount>,
+    #[serde(default)]
+    pub files: Vec<DocFile>,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Métricas: cada `id` ("sueldo", "tarjetas", "afap") trae sus propios campos, que solo usa la interfaz.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Metric {
+    pub id: String,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
 fn lists_id() -> String {
     EXPENSE_LISTS_ID.into()
 }
@@ -304,6 +380,8 @@ synced!(Settings);
 synced!(Expense);
 synced!(Payment);
 synced!(ExpenseLists);
+synced!(Doc);
+synced!(Metric);
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -322,6 +400,11 @@ pub struct Snapshot {
     pub payments: Vec<Payment>,
     #[serde(default)]
     pub expense_lists: Vec<ExpenseLists>,
+    /// Copia de lo que hay en Mongo (solo de lectura, ver `COLL_DOCS`).
+    #[serde(default)]
+    pub documents: Vec<Doc>,
+    #[serde(default)]
+    pub metrics: Vec<Metric>,
 }
 
 /// "Gana el más nuevo": por id queda la versión con `updatedAt` mayor (a igualdad, la local).
@@ -346,6 +429,9 @@ pub fn merge(local: &Snapshot, remote: &Snapshot) -> Snapshot {
         expenses: merge_lists(&local.expenses, &remote.expenses),
         payments: merge_lists(&local.payments, &remote.payments),
         expense_lists: merge_lists(&local.expense_lists, &remote.expense_lists),
+        // No se mezclan: `Core::sync` los copia de Mongo cuando cambian.
+        documents: local.documents.clone(),
+        metrics: local.metrics.clone(),
     }
 }
 
@@ -445,6 +531,17 @@ mod tests {
         assert!(s.expenses.is_empty() && s.payments.is_empty() && s.expense_lists.is_empty());
         let l: ExpenseLists = serde_json::from_value(serde_json::json!({ "categories": ["IA"], "paidWith": ["PayPal"] })).unwrap();
         assert_eq!((l.id.as_str(), l.paid_with.clone()), ("listas", vec!["PayPal".to_string()]));
+    }
+
+    #[test]
+    fn documents_and_metrics_are_optional_and_keep_their_fields() {
+        // Un archivo de la 0.6.0 (sin documentos) se sigue leyendo.
+        let s: Snapshot = serde_json::from_value(serde_json::json!({ "accounts": [] })).unwrap();
+        assert!(s.documents.is_empty() && s.metrics.is_empty());
+        let d: Doc = serde_json::from_value(serde_json::json!({ "id": "d", "kind": "CARD", "month": "2026-01", "date": null, "amounts": [{ "label": "Total a pagar", "value": 100 }], "files": [{ "id": "ab", "name": "x.pdf" }] })).unwrap();
+        assert_eq!((d.amounts[0].value, d.amounts[0].currency.as_str(), d.files[0].size, d.date.clone()), (100.0, "UYU", 0, None));
+        let m: Metric = serde_json::from_value(serde_json::json!({ "id": "sueldo", "years": [{ "year": 2025 }] })).unwrap();
+        assert_eq!(serde_json::to_value(&m).unwrap()["years"][0]["year"], 2025);
     }
 
     #[test]

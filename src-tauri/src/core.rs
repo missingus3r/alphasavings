@@ -4,7 +4,8 @@
 
 use crate::config::{self, AppConfig, Source};
 use crate::db;
-use crate::model::{self, Snapshot, COLL_ACCOUNTS, COLL_EXPENSES, COLL_EXPENSE_LISTS, COLL_GOALS, COLL_MOVEMENTS, COLL_PAYMENTS, COLL_SETTINGS};
+use crate::documents;
+use crate::model::{self, Snapshot, COLL_ACCOUNTS, COLL_DOCS, COLL_EXPENSES, COLL_EXPENSE_LISTS, COLL_GOALS, COLL_METRICS, COLL_MOVEMENTS, COLL_PAYMENTS, COLL_SETTINGS};
 use mongodb::Database;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -159,6 +160,27 @@ impl Core {
         r
     }
 
+    /// El archivo de un documento en esta PC: la copia ya bajada o, si no está, lo baja de Mongo. Siempre se
+    /// revisa que el contenido sea el que dice su id (sha256).
+    pub async fn document_file(&self, id: &str) -> Result<PathBuf, String> {
+        let file = self.data.lock().unwrap().documents.iter().filter(|d| !d.deleted).flat_map(|d| &d.files).find(|f| f.id == id).cloned();
+        let file = file.ok_or("ese archivo no es de ningún documento")?;
+        let base = self.data_path.parent().ok_or("sin carpeta de datos")?;
+        let path = documents::local_path(base, &file)?;
+        if std::fs::read(&path).is_ok_and(|b| documents::sha256(&b) == file.id) {
+            return Ok(path);
+        }
+        let bytes = db::file(&self.database().await?, &file.id).await?;
+        if documents::sha256(&bytes) != file.id {
+            return Err("el archivo de la base no coincide con el que se cargó".into());
+        }
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        Ok(path)
+    }
+
     /// Baja todo, mezcla con lo local de ESE momento (lo editado mientras se bajaba no se pierde),
     /// guarda y sube lo que el local tiene más nuevo. Devuelve el estado y, si cambió algo, los datos.
     pub async fn sync(&self) -> (SyncStatus, Option<Snapshot>) {
@@ -186,7 +208,19 @@ impl Core {
             db::push(&d, COLL_EXPENSES, &model::to_push(&merged.expenses, &r.expenses, u)).await?;
             db::push(&d, COLL_PAYMENTS, &model::to_push(&merged.payments, &r.payments, u)).await?;
             db::push(&d, COLL_EXPENSE_LISTS, &model::to_push(&merged.expense_lists, &r.expense_lists, u)).await?;
-            Ok(changed.then_some(merged))
+            // Documentos y métricas: al final (si fallan, lo propio ya quedó arriba) y en un solo sentido.
+            let docs = db::mirror(&d, COLL_DOCS, &merged.documents).await?;
+            let metrics = db::mirror(&d, COLL_METRICS, &merged.metrics).await?;
+            if docs.is_none() && metrics.is_none() {
+                return Ok(changed.then_some(merged));
+            }
+            let mut data = self.data.lock().unwrap();
+            let mut next = data.clone();
+            next.documents = docs.unwrap_or(next.documents);
+            next.metrics = metrics.unwrap_or(next.metrics);
+            self.write(&next)?;
+            *data = next.clone();
+            Ok(Some(next))
         }
         .await;
         match result {

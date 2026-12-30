@@ -170,7 +170,30 @@ pub async fn read_all(db: &Database) -> Result<Remote, String> {
     unreadable.extend(e.unreadable);
     unreadable.extend(p.unreadable);
     unreadable.extend(l.unreadable);
-    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items, settings: s.items, expenses: e.items, payments: p.items, expense_lists: l.items }, unreadable })
+    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items, settings: s.items, expenses: e.items, payments: p.items, expense_lists: l.items, ..Default::default() }, unreadable })
+}
+
+/// Cuántos documentos hay y la suma de sus `updatedAt`: si coincide con lo local, no cambió nada.
+pub fn fingerprint<T: crate::model::Synced>(items: &[T]) -> (i64, i64) {
+    (items.len() as i64, items.iter().map(|x| x.updated_at()).sum())
+}
+
+/// Copia de solo lectura de una colección: la baja entera solo si cambió (la sync corre cada 2 minutos).
+/// `None` = igual que lo local.
+pub async fn mirror<T: DeserializeOwned + Send + Sync + crate::model::Synced>(db: &Database, name: &str, local: &[T]) -> Result<Option<Vec<T>>, String> {
+    let sum = vec![doc! { "$group": { "_id": null, "n": { "$sum": 1 }, "t": { "$sum": "$updatedAt" } } }];
+    let found: Vec<Document> = db.collection::<Document>(name).aggregate(sum).await.map_err(|e| describe(&e))?.try_collect().await.map_err(|e| describe(&e))?;
+    let int = |k: &str| found.first().and_then(|d| d.get(k)).and_then(|v| bson_to_json(v).as_i64()).unwrap_or(0);
+    if (int("n"), int("t")) == fingerprint(local) {
+        return Ok(None);
+    }
+    Ok(Some(read_coll::<T>(db, name).await?.items))
+}
+
+/// El contenido de un archivo de `documentos_archivos`.
+pub async fn file(db: &Database, id: &str) -> Result<Vec<u8>, String> {
+    let d = db.collection::<Document>(crate::model::COLL_DOC_FILES).find_one(doc! { "_id": id }).await.map_err(|e| describe(&e))?.ok_or("el archivo no está en la base")?;
+    d.get_binary_generic("data").cloned().map_err(|_| "el archivo está mal guardado en la base".to_string())
 }
 
 /// Sube cada cosa con ReplaceOne + upsert (`_id` = id).

@@ -5,15 +5,28 @@ import { createSignal, createStore, reconcile } from "solid-js";
 import { dateLabel, todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
 import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, usersOf, withPrice } from "./expenses";
-import type { Account, AccountKind, Currency, Expense, ExpenseFreq, ExpenseLists, Goal, GoalSplit, Holding, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
+import type { Account, AccountKind, Currency, Doc, Expense, ExpenseFreq, ExpenseLists, Goal, GoalSplit, Holding, Metric, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
 import { configOf } from "./model";
 
 export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [], expenses: [], payments: [], expenseLists: [] });
+/**
+ * Documentos y métricas: solo se leen, así que van en señales comunes y no en el store (son miles de campos, y
+ * seguirlos uno por uno es el aviso HUGE_FAN_IN). Cambian solo si cambió la cantidad o algún `updatedAt`.
+ */
+const sameStamps = (a: { updatedAt: number }[], b: { updatedAt: number }[]) => a.length === b.length && a.every((x, i) => x.updatedAt === b[i].updatedAt);
+export const [documents, setDocuments] = createSignal<Doc[]>([], { equals: sameStamps });
+export const [metrics, setMetrics] = createSignal<Metric[]>([], { equals: sameStamps });
+/** Los datos nuevos que manda Rust. */
+function receive({ documents: docs, metrics: nums, ...rest }: Snapshot) {
+  setData(reconcile(rest));
+  setDocuments(docs ?? []);
+  setMetrics(nums ?? []);
+}
 /** Fondo de emergencia y piso vigentes (viajan con los datos). */
 export const config = () => configOf(data);
 export const [status, setStatus] = createSignal<SyncStatus>({ state: "idle", at: 0, reason: null });
 export const [ready, setReady] = createSignal(false);
-export const [page, setPage] = createSignal<"home" | "expenses" | "settings">("home");
+export const [page, setPage] = createSignal<"home" | "expenses" | "documents" | "settings">("home");
 export const [now, setNow] = createSignal(Date.now());
 export const today = () => todayIso(new Date(now()));
 // ---- Preferencias de esta PC (no viajan): ocultar montos, cuentas compactas y secciones plegadas.
@@ -99,7 +112,7 @@ const stamp = () => Date.now();
 async function put(coll: "cuentas" | "movimientos" | "metas" | "ajustes" | "gastos" | "gastos_pagos" | "gastos_listas", item: Account | Movement | Goal | Settings | Expense | Payment | ExpenseLists) {
   try {
     const s = await invoke<Snapshot>("put", { coll, item });
-    setData(reconcile(s));
+    receive(s);
   } catch (e) {
     toast(`No se pudo guardar: ${e}`, "error");
   }
@@ -148,7 +161,7 @@ export async function addMovement(accountId: string, kind: MovementKind, amount:
 /** Varias ediciones juntas: se guardan todas o ninguna. Devuelve si se guardó. */
 async function putMany(writes: Write[]): Promise<boolean> {
   try {
-    setData(reconcile(await invoke<Snapshot>("put_many", { items: writes })));
+    receive(await invoke<Snapshot>("put_many", { items: writes }));
     return true;
   } catch (e) {
     toast(`No se pudo guardar: ${e}`, "error");
@@ -230,6 +243,19 @@ export async function saveSavingsStart(date: string | null): Promise<boolean> {
   await put("ajustes", { ...JSON.parse(JSON.stringify(config())), id: "app", savingsStart: d, updatedAt: stamp() });
   toast(d ? `Ahorrando desde el ${dateLabel(d)}` : "Se sacó la fecha de inicio");
   return true;
+}
+
+/** Abre un archivo de un documento con el programa de siempre (Rust lo baja la primera vez). */
+export const [openingFile, setOpeningFile] = createSignal<string | null>(null);
+export async function openFile(id: string) {
+  setOpeningFile(id);
+  try {
+    await invoke("open_document", { id });
+  } catch (e) {
+    toast(`No se pudo abrir: ${e}`, "error");
+  } finally {
+    setOpeningFile(null);
+  }
 }
 
 /** Cuentas abiertas, en el orden de la lista. Las cerradas van aparte. */
@@ -384,7 +410,7 @@ export async function removeListItem(kind: ListKind, value: string) {
     { coll: "gastos_listas", item: listsItem(kind, listWith(listsOf(data)[kind], value, false)) },
   ];
   try {
-    setData(reconcile(await invoke<Snapshot>("put_many", { items })));
+    receive(await invoke<Snapshot>("put_many", { items }));
   } catch (e) {
     toast(`No se pudo guardar: ${e}`, "error");
   }
@@ -402,9 +428,9 @@ export async function syncNow() {
 
 export async function start() {
   // Primero escuchar y después leer: la sync del arranque puede terminar antes de que la página esté lista.
-  await listen<Snapshot>("snapshot", (e) => setData(reconcile(e.payload)));
+  await listen<Snapshot>("snapshot", (e) => receive(e.payload));
   await listen<SyncStatus>("sync", (e) => setStatus(e.payload));
-  setData(reconcile(await invoke<Snapshot>("load")));
+  receive(await invoke<Snapshot>("load"));
   setStatus(await invoke<SyncStatus>("sync_status"));
   setReady(true);
   setInterval(() => setNow(Date.now()), 30_000);

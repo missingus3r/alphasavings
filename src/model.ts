@@ -171,6 +171,45 @@ export interface ExpenseLists {
   [extra: string]: unknown;
 }
 
+/** Documentos (recibos, resúmenes…): los carga un programa aparte y la app solo los muestra. */
+export type DocKind = "SALARY" | "CARD" | "AFAP" | "RECEIPT";
+export interface DocAmount { label: string; value: number; currency: Currency }
+/** `id` = sha256 del contenido (con eso se lo pide a Rust para abrirlo). */
+export interface DocFile { id: string; name: string; mime: string; size: number }
+export interface Doc {
+  id: string;
+  kind: DocKind;
+  entity: string;
+  title: string;
+  /** "AAAA-MM". */
+  month: string;
+  /** Fecha de pago o de vencimiento (ISO), si se conoce. */
+  date: string | null;
+  amounts: DocAmount[];
+  files: DocFile[];
+  note: string;
+  updatedAt: number;
+  deleted: boolean;
+  [extra: string]: unknown;
+}
+
+export interface TwoCur { uyu: number; usd: number }
+export interface SalaryYear { year: number; months: number; net: number; stage?: string }
+export interface CardMonth { month: string; cards: (TwoCur & { name: string })[]; categories: (TwoCur & { name: string })[]; financial: TwoCur; missing: string[] }
+export interface CardBalance extends TwoCur { name: string; month: string; due: string | null }
+export interface AfapPoint { date: string; balance: number; contributed: number; gain: number; fees: number }
+/** Colección `metricas`: un documento por `id` ("sueldo", "tarjetas", "afap"), cada uno con lo suyo. */
+export interface Metric {
+  id: string;
+  years?: SalaryYear[];
+  months?: CardMonth[];
+  balances?: CardBalance[];
+  points?: AfapPoint[];
+  updatedAt: number;
+  deleted: boolean;
+  [extra: string]: unknown;
+}
+
 export interface Snapshot {
   accounts: Account[];
   movements: Movement[];
@@ -180,6 +219,8 @@ export interface Snapshot {
   expenses?: Expense[];
   payments?: Payment[];
   expenseLists?: ExpenseLists[];
+  documents?: Doc[];
+  metrics?: Metric[];
 }
 
 /** Los ajustes vigentes (o los de fábrica si todavía no hay). */

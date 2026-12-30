@@ -1,6 +1,7 @@
 import { createEffect, For, Match, Show, Switch } from "solid-js";
 import { render } from "@solidjs/web";
 import { askNextExpired, Dialogs } from "./Dialogs";
+import { Documents } from "./DocumentsPage";
 import { Expenses } from "./ExpensesPage";
 import { Home } from "./Home";
 import { HomeClassic } from "./HomeClassic";
@@ -41,6 +42,7 @@ function App() {
           <Switch fallback={<Settings />}>
             <Match when={page() === "home"}><Show when={classicHome()} fallback={<Home />}><HomeClassic /></Show></Match>
             <Match when={page() === "expenses"}><Expenses /></Match>
+            <Match when={page() === "documents"}><Documents /></Match>
           </Switch>
         </Show>
       </main>
