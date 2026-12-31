@@ -129,7 +129,7 @@ export function ExpenseDialog(props: { id: string | null }) {
   }));
   const [name, setName] = createSignal(old?.name ?? "");
   const [category, setCategory] = createSignal(old?.category ?? (services ? "Servicios" : ""));
-  const [amountTxt, setAmountTxt] = createSignal(old ? c.number(old.amount) : "");
+  const [amountTxt, setAmountTxt] = createSignal(old ? c.amountText(old.amount) : "");
   const [cur, setCur] = createSignal<Currency>(old?.currency ?? "UYU");
   const [approx, setApprox] = createSignal(old?.approx ?? false);
   const [auto, setAuto] = createSignal<"auto" | "manual">(old ? (old.auto ? "auto" : "manual") : "auto");
@@ -144,13 +144,15 @@ export function ExpenseDialog(props: { id: string | null }) {
   const [note, setNote] = createSignal(old?.note ?? "");
   const [err, setErr] = createSignal("");
   const amount = () => c.parseAmount(amountTxt());
-  const priceChanged = () => !!old && (amount() !== old.amount || cur() !== old.currency);
+  // Negativo solo si ya lo era (una devolución).
+  const refund = !!old && old.amount < 0;
+  const priceChanged = () => !!old && freq() !== "ONCE" && (amount() !== old.amount || cur() !== old.currency);
   const ended = () => !!old && x.isEnded(old, thisMonth);
 
   const save = async () => {
     const a = amount();
     if (!name().trim()) return setErr("Poné qué es.");
-    if (a === null || a < 0) return setErr("El monto no es válido.");
+    if (a === null || (a < 0 && !refund)) return setErr("El monto no es válido.");
     if (!x.isMonth(from())) return setErr(freq() === "ONCE" ? "Elegí el mes." : "Elegí desde qué mes.");
     const every = freq() === "MONTHLY" && allMonths();
     const ms = every ? [] : months();
@@ -260,13 +262,13 @@ export function ExpenseMonthDialog(props: { id: string; month: string }) {
     const skipped = s.state === "skipped";
     return { amount: skipped ? s.expected.amount : s.amount, currency: skipped ? s.expected.currency : s.currency, note: s.payment?.note ?? "" };
   });
-  const [amountTxt, setAmountTxt] = createSignal(c.number(start.amount));
+  const [amountTxt, setAmountTxt] = createSignal(c.amountText(start.amount));
   const [cur, setCur] = createSignal<Currency>(start.currency);
   const [note, setNote] = createSignal(start.note);
   const [err, setErr] = createSignal("");
   const pay = async () => {
     const a = c.parseAmount(amountTxt());
-    if (a === null || a < 0) return setErr("El monto no es válido.");
+    if (a === null || (a < 0 && start.amount >= 0)) return setErr("El monto no es válido.");
     await setPayment(e.id, props.month, "PAID", a, cur(), note());
     close();
   };

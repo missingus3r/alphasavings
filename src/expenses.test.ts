@@ -159,3 +159,18 @@ describe("listas de tipos y tarjetas", () => {
     expect(x.listWith(["A", "B"], "a", false)).toEqual(["B"]);
   });
 });
+
+describe("precios al guardar", () => {
+  const once = exp({ freq: "ONCE", from: "2026-03", until: "2026-03", amount: 500, prices: [{ from: "2026-03", amount: 500, currency: "UYU" }] });
+  it("de una sola vez: el monto corregido rige en el mes de la compra", () => {
+    const f = { ...once, amount: 450 };
+    const saved = { ...f, prices: x.savedPrices(once, f, "2026-12") };
+    expect(saved.prices).toEqual([{ from: "2026-03", amount: 450, currency: "UYU" }]);
+    expect(x.priceAt(saved, "2026-03").amount).toBe(450);
+  });
+  it("mensual: rige desde el mes elegido, y sin cambios queda como estaba", () => {
+    const m = exp({ prices: [{ from: "2026-01", amount: 100, currency: "UYU" }] });
+    expect(x.savedPrices(m, { ...m, amount: 130 }, "2026-12")).toEqual([{ from: "2026-01", amount: 100, currency: "UYU" }, { from: "2026-12", amount: 130, currency: "UYU" }]);
+    expect(x.savedPrices(m, { ...m }, "2026-12")).toEqual(m.prices);
+  });
+});

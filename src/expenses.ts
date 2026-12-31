@@ -93,6 +93,16 @@ export function withPrice(e: Expense, amount: number, currency: Currency, from: 
   return before.length ? [...before, { from, amount, currency }] : [{ from: e.from && e.from < from ? e.from : from, amount, currency }];
 }
 
+/**
+ * El historial al guardar un gasto editado. El de una sola vez tiene un solo precio, el del mes de la compra; en los
+ * demás, si cambió el monto o la moneda, el nuevo rige desde `priceFrom`.
+ */
+export function savedPrices(old: Expense, f: Pick<Expense, "amount" | "currency" | "freq" | "from">, priceFrom: string): PricePoint[] {
+  if (f.freq === "ONCE") return [{ from: f.from, amount: f.amount, currency: f.currency }];
+  if (old.amount === f.amount && old.currency === f.currency) return (old.prices ?? []).map((p) => ({ ...p }));
+  return withPrice({ ...old, from: f.from }, f.amount, f.currency, priceFrom);
+}
+
 // ---- En qué meses toca.
 
 export function applies(e: Expense, month: string): boolean {

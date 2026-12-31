@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createMemo, createRoot, createSignal, createStore, reconcile } from "solid-js";
 import { dateLabel, todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
-import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, usersOf, withPrice } from "./expenses";
+import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, savedPrices, usersOf } from "./expenses";
 import type { Account, AccountKind, Currency, Doc, Expense, ExpenseFreq, ExpenseLists, Goal, GoalSplit, Holding, Loan, Metric, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
 import { expenseId } from "./loans";
 import { configOf } from "./model";
@@ -345,15 +345,14 @@ export interface ExpenseForm {
 
 /**
  * Guarda un gasto. Si cambió el monto o la moneda, el precio nuevo rige desde `priceFrom` y los meses
- * de antes quedan con el que tenían (así el histórico no cambia).
+ * de antes quedan con el que tenían (así el histórico no cambia); el de una sola vez se corrige en su mes.
  */
 export async function saveExpense(id: string | null, f: ExpenseForm, priceFrom: string): Promise<string> {
   const old = id ? data.expenses?.find((e) => e.id === id) : undefined;
   const t = stamp();
   if (old) {
     const e: Expense = { ...JSON.parse(JSON.stringify(old)), ...f, updatedAt: t };
-    const changed = old.amount !== f.amount || old.currency !== f.currency;
-    e.prices = changed ? withPrice({ ...old, from: f.from }, f.amount, f.currency, priceFrom) : JSON.parse(JSON.stringify(old.prices ?? []));
+    e.prices = savedPrices(JSON.parse(JSON.stringify(old)), f, priceFrom);
     await put("gastos", e);
     return e.id;
   }

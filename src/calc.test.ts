@@ -130,6 +130,7 @@ describe("formato uruguayo", () => {
     expect(c.parseAmount("1.234.567")).toBe(1234567);
     expect(c.parseAmount("1,234,567")).toBe(1234567);
     expect(c.parseAmount("$ 500")).toBe(500);
+    expect(c.parseAmount("-250,5")).toBe(-250.5);
     expect(c.parseAmount("")).toBeNull();
     expect(c.parseAmount("abc")).toBeNull();
     expect(c.parseAmount("1.2.3")).toBeNull();
@@ -459,5 +460,12 @@ describe("reparto entre metas (Ajustes, 0.6.0)", () => {
     const s: Snapshot = { ...base("NONE", [g("a", 600, 1)]), settings: [] };
     expect(c.goalSplit(s)).toBe("NONE");
     expect(c.goal(s.goals[0], s, 40, today).saved).toBeCloseTo(1000, 6);
+  });
+});
+
+describe("monto en un campo", () => {
+  it("conserva el signo: una devolución vuelve igual al guardar", () => {
+    for (const v of [-250, -1234.5, 250, 0, 1000000]) expect(c.parseAmount(c.amountText(v))).toBe(v);
+    expect(c.amountText(-1234.5)).toBe("-1.234,50");
   });
 });

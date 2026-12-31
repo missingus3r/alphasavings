@@ -542,6 +542,11 @@ export function number(v: number): string {
   return d ? `${group(i)},${d}` : group(i);
 }
 
+/** Un monto para un campo que se edita: con su signo, así una devolución vuelve igual al guardar. */
+export function amountText(v: number): string {
+  return `${v < -0.004 ? "-" : ""}${number(v)}`;
+}
+
 export function money(v: number, c: Currency): string {
   return `${v < -0.004 ? "-" : ""}${SYMBOL[c]} ${number(v)}`;
 }
