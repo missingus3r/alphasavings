@@ -4,7 +4,7 @@
 import { createMemo, createRoot, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import * as c from "./calc";
-import type { Account, Currency, Goal } from "./model";
+import type { Account, Currency, Goal, LoanCurrency } from "./model";
 import { KIND_LABEL, SYMBOL } from "./model";
 import {
   bankOpen, closedAccounts, closedOpen, compact, config, data, goalsFolded, hidden, rate, saveSavingsStart, sortedAccounts, sortedGoals, today, toast,
@@ -42,9 +42,9 @@ export async function copy(text: string) {
   }
 }
 
-/** Pesos en azul, dólares en verde (iguales en todos los temas, como el celular). */
-const CUR_COLOR: Record<Currency, string> = { UYU: "#2F7DE1", USD: "#239B56" };
-export function CurrencyTag(props: { cur: Currency }) {
+/** Pesos en azul, dólares en verde (iguales en todos los temas, como el celular); la UI, de los préstamos, en violeta. */
+const CUR_COLOR: Record<LoanCurrency, string> = { UYU: "#2F7DE1", USD: "#239B56", UI: "#7A4FC9" };
+export function CurrencyTag(props: { cur: LoanCurrency }) {
   return <span class="cur-tag" style={{ background: CUR_COLOR[props.cur], color: onColor(CUR_COLOR[props.cur]) }}>{props.cur}</span>;
 }
 

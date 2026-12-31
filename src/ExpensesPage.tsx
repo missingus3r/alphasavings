@@ -7,9 +7,10 @@ import * as c from "./calc";
 import { debtByMonth, shortDate, statementTag } from "./documents";
 import * as x from "./expenses";
 import { CurrencyTag, Icon, money } from "./Home";
+import { numberIn, withLoans } from "./loans";
 import type { CardStatement, Currency, Expense, Snapshot, TwoCur } from "./model";
 import { data, endedOpen, expFolded, expMonth, metrics, rate, setExpMonth, setPayment, toggleEndedOpen, toggleExpFolded, today, usd } from "./store";
-import { open } from "./ui";
+import { type Dialog, open } from "./ui";
 import { NoteLine } from "./Note";
 
 const PATHS = {
@@ -35,7 +36,9 @@ const expData = createRoot(() => createMemo((): Snapshot => {
   deep(data.expenses);
   deep(data.payments);
   deep(data.expenseLists);
-  return snapshot(data);
+  deep(data.loans);
+  // Las cuotas de los préstamos cuentan como un gasto más.
+  return withLoans(snapshot(data), today());
 }));
 
 /** Color de un tipo: su lugar fijo en la paleta, o gris («Otros»). */
@@ -177,14 +180,14 @@ function EntryRow(props: { e: x.Entry }) {
       </span>
       <span class="exp-name">
         <b>{ex().name}</b>
-        <small><Swatch cat={x.categoryOf(ex())} />{x.categoryOf(ex())}<Show when={!x.fromCards(ex()) && (ex().freq !== "MONTHLY" || ex().months.length)}> · {x.freqLabel(ex())}</Show></small>
+        <small><Swatch cat={x.categoryOf(ex())} />{x.categoryOf(ex())}<Show when={!x.fromCards(ex()) && (ex().freq !== "MONTHLY" || ex().months.length)}> · {x.freqLabel(ex())}</Show><Show when={ex().loan}> · {numberIn(ex(), props.e.month)}</Show></small>
       </span>
       <span class="exp-how">
         <b>{x.howOf(ex())}</b>
         <small class={{ dim: !ex().paidWith }}>{x.paidWithOf(ex())}</small>
       </span>
       <span class="exp-amount">
-        <span class="row"><CurrencyTag cur={props.e.currency} /><b class="num">{amountOf(props.e.amount, props.e.currency, ex().approx && props.e.state !== "paid")}</b></span>
+        <span class="row"><CurrencyTag cur={props.e.currency} /><b class="num">{amountOf(props.e.amount, props.e.currency, props.e.approx)}</b></span>
         <small class="num">{differs() ? `previsto ${money(props.e.expected.amount, props.e.expected.currency)}` : otherOf(props.e.amount, props.e.currency)}</small>
       </span>
       <StateCell e={props.e} />
@@ -200,9 +203,10 @@ type Filter = "all" | "pending" | "auto" | "manual";
 function ExpenseRow(props: { e: Expense }) {
   const e = () => props.e;
   const month = () => x.monthOf(today());
+  const edit = (): Dialog => (e().loan ? { type: "loan", id: e().loan!.id } : { type: "expense", id: e().id });
   const notYet = () => x.isMonth(e().from) && e().from > month();
   return (
-    <button type="button" class={["exp-row exp-def", { ended: x.isEnded(e(), month()) }]} style={{ "--cat": catColor(x.categoryOf(e())) }} title="Editar el gasto" onClick={() => open({ type: "expense", id: e().id })}>
+    <button type="button" class={["exp-row exp-def", { ended: x.isEnded(e(), month()) }]} style={{ "--cat": catColor(x.categoryOf(e())) }} title={e().loan ? "Editar el préstamo" : "Editar el gasto"} onClick={() => open(edit())}>
       <span class={["exp-day num", { "no-day": x.dueDay(e().day) === null }]}>{x.dueDay(e().day) ?? "—"}</span>
       <span class="exp-name">
         <b>{e().name}</b>
@@ -211,14 +215,14 @@ function ExpenseRow(props: { e: Expense }) {
           <Show when={notYet()}> · empieza en {x.monthLabel(e().from)}</Show>
           <Show when={x.isMonth(e().until) && e().freq !== "ONCE"}> · hasta {x.monthLabel(e().until!)}</Show>
         </small>
-        <NoteLine text={e().note ?? ""} title={`Notas de ${e().name || "el gasto"}`} edit={{ type: "expense", id: e().id }} />
+        <NoteLine text={e().note ?? ""} title={`Notas de ${e().name || "el gasto"}`} edit={edit()} />
       </span>
       <span class="exp-how">
         <b>{e().auto ? "Automático" : "Manual"}</b>
         <small class={{ dim: !e().paidWith }}>{x.paidWithOf(e())}</small>
       </span>
       <span class="exp-amount">
-        <span class="row"><CurrencyTag cur={e().currency} /><b class="num">{amountOf(e().amount, e().currency, e().approx)}</b></span>
+        <span class="row"><CurrencyTag cur={e().currency} /><b class="num">{amountOf(e().amount, e().currency, e().approx || !!e().loan?.estimated.includes(month()))}</b></span>
         <small class="num">{otherOf(e().amount, e().currency)}</small>
       </span>
       <span class="exp-state"><span class="muted per-year">{x.timesPerYear(e()) ? `${money((c.convert(e().amount, e().currency, "UYU", usd()) * x.timesPerYear(e())) / 12, "UYU")} por mes` : "una vez"}</span></span>

@@ -155,6 +155,8 @@ export interface Entry {
   expected: PricePoint;
   state: EntryState;
   payment: Payment | null;
+  /** El monto es aproximado (el gasto lo dice, o es una cuota con la UI estimada) y todavía no se anotó el real. */
+  approx: boolean;
 }
 
 export const isSettled = (s: EntryState) => s === "paid" || s === "auto";
@@ -162,12 +164,15 @@ export const isSettled = (s: EntryState) => s === "paid" || s === "auto";
 export function entryOf(snap: Snapshot, e: Expense, month: string, today: string): Entry {
   const expected = priceAt(e, month);
   const payment = paymentOf(snap, e.id, month);
-  const base = { expense: e, month, expected, payment };
+  const base = { expense: e, month, expected, payment, approx: payment?.status !== "PAID" && (e.approx || !!e.loan?.estimated.includes(month)) };
   if (payment?.status === "PAID") return { ...base, amount: payment.amount, currency: payment.currency, state: "paid" };
   if (payment?.status === "SKIPPED") return { ...base, amount: 0, currency: expected.currency, state: "skipped" };
   const cur = monthOf(today);
   const day = Number(today.slice(8, 10));
-  const due = dueDay(e.day);
+  if (e.loan?.settledUntil && month <= e.loan.settledUntil) return { ...base, amount: expected.amount, currency: expected.currency, state: "auto" };
+  const d = dueDay(e.day);
+  // El 31 en un mes de 30 días es el último día.
+  const due = d === null ? null : Math.min(d, new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate());
   let state: EntryState;
   if (month < cur) state = e.auto ? "auto" : "late";
   else if (month > cur) state = "upcoming";

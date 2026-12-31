@@ -10,6 +10,7 @@ import {
 } from "./store";
 import { atOpen, close, dialog, type Dialog, open, plain } from "./ui";
 import { ExpenseDialog, ExpenseListsDialog, ExpenseMonthDialog } from "./ExpenseDialogs";
+import { LoanDialog } from "./LoanDialog";
 import { NoteView } from "./Note";
 
 export function Modal(props: { title: string; wide?: boolean; children: JSX.Element; foot?: JSX.Element }) {
@@ -778,6 +779,7 @@ export function Dialogs() {
           <Match when={d.type === "expense" && d} keyed>{(x) => <ExpenseDialog id={x.id} />}</Match>
           <Match when={d.type === "expenseMonth" && d} keyed>{(x) => <ExpenseMonthDialog id={x.id} month={x.month} />}</Match>
           <Match when={d.type === "expenseLists"}><ExpenseListsDialog /></Match>
+          <Match when={d.type === "loan" && d} keyed>{(x) => <LoanDialog id={x.id} />}</Match>
           <Match when={d.type === "note" && d} keyed>{(x) => <NoteDialog title={x.title} text={x.text} edit={x.edit} />}</Match>
           <Match when={d.type === "confirm" && d} keyed>{(x) => <Confirm text={x.text} ok={x.ok} run={x.run} />}</Match>
         </Switch>

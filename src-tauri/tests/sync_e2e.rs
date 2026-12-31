@@ -111,6 +111,22 @@ async fn two_pcs_and_a_phone_stay_in_sync() {
     b.sync().await;
     assert!(a.sync().await.1.unwrap().expenses.iter().find(|e| e.id == "t1").unwrap().deleted);
 
+    // Préstamos: viajan de una PC a la otra, y lo que otro programa agregue a un préstamo no se pierde.
+    a.put("prestamos", json!({ "id": "p1", "purpose": "Moto", "bank": "Banco Uno", "currency": "UI", "taken": "2025-01", "first": "2025-02", "count": 36, "installment": 1000.5, "principal": null, "day": 3, "auto": true, "updatedAt": 10 })).unwrap();
+    a.sync().await;
+    let loans = db.collection::<mongodb::bson::Document>("prestamos");
+    loans.update_one(doc! { "_id": "p1" }, doc! { "$set": { "principal": 30000.0, "delCelular": "sí", "updatedAt": 20_i64 } }).await.unwrap();
+    let p1 = b.sync().await.1.unwrap().loans.into_iter().find(|l| l.id == "p1").unwrap();
+    assert_eq!((p1.count, p1.installment, p1.principal, p1.day), (36, 1000.5, Some(30000.0), 3));
+    let mut edited = serde_json::to_value(&p1).unwrap();
+    edited["purpose"] = json!("Moto nueva");
+    edited["updatedAt"] = json!(30);
+    b.put("prestamos", edited).unwrap();
+    b.sync().await;
+    let raw = loans.find_one(doc! { "_id": "p1" }).await.unwrap().unwrap();
+    assert_eq!((raw.get_str("purpose").unwrap(), raw.get_str("delCelular").unwrap()), ("Moto nueva", "sí"));
+    assert_eq!(a.sync().await.1.unwrap().loans[0].purpose, "Moto nueva");
+
     // Documentos: los carga otro programa; la app los copia, no los sube, y baja el archivo al abrirlo.
     let content = b"%PDF-1.4 de prueba".to_vec();
     let id = alphasavings_lib::documents::sha256(&content);

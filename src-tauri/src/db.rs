@@ -1,6 +1,6 @@
 //! Mongo: conexión, prueba de conexión (ping) y lectura/escritura de las tres colecciones.
 
-use crate::model::{normalize_number, Account, Expense, ExpenseLists, Goal, Movement, Payment, Settings, Snapshot, COLL_ACCOUNTS, COLL_EXPENSES, COLL_EXPENSE_LISTS, COLL_GOALS, COLL_MOVEMENTS, COLL_PAYMENTS, COLL_SETTINGS};
+use crate::model::{normalize_number, Account, Expense, ExpenseLists, Goal, Loan, Movement, Payment, Settings, Snapshot, COLL_ACCOUNTS, COLL_EXPENSES, COLL_EXPENSE_LISTS, COLL_GOALS, COLL_LOANS, COLL_MOVEMENTS, COLL_PAYMENTS, COLL_SETTINGS};
 use futures_util::TryStreamExt;
 use mongodb::bson::{self, doc, Bson, Document};
 use mongodb::error::ErrorKind;
@@ -165,6 +165,7 @@ pub async fn read_all(db: &Database, local: &Snapshot) -> Result<Remote, String>
     let e = read_if_changed::<Expense>(db, COLL_EXPENSES, &local.expenses).await?.unwrap_or_else(|| Read { items: local.expenses.clone(), unreadable: vec![] });
     let p = read_coll::<Payment>(db, COLL_PAYMENTS).await?;
     let l = read_coll::<ExpenseLists>(db, COLL_EXPENSE_LISTS).await?;
+    let loans = read_coll::<Loan>(db, COLL_LOANS).await?;
     let mut unreadable = a.unreadable;
     unreadable.extend(m.unreadable);
     unreadable.extend(g.unreadable);
@@ -172,7 +173,8 @@ pub async fn read_all(db: &Database, local: &Snapshot) -> Result<Remote, String>
     unreadable.extend(e.unreadable);
     unreadable.extend(p.unreadable);
     unreadable.extend(l.unreadable);
-    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items, settings: s.items, expenses: e.items, payments: p.items, expense_lists: l.items, ..Default::default() }, unreadable })
+    unreadable.extend(loans.unreadable);
+    Ok(Remote { snap: Snapshot { accounts: a.items, movements: m.items, goals: g.items, settings: s.items, expenses: e.items, payments: p.items, expense_lists: l.items, loans: loans.items, ..Default::default() }, unreadable })
 }
 
 /// Cuántos documentos hay y la suma de sus `updatedAt`: si coincide con lo local, no cambió nada.

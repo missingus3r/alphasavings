@@ -5,7 +5,7 @@
 use crate::config::{self, AppConfig, Source};
 use crate::db;
 use crate::documents;
-use crate::model::{self, Snapshot, COLL_ACCOUNTS, COLL_DOCS, COLL_EXPENSES, COLL_EXPENSE_LISTS, COLL_GOALS, COLL_METRICS, COLL_MOVEMENTS, COLL_PAYMENTS, COLL_SETTINGS};
+use crate::model::{self, Snapshot, COLL_ACCOUNTS, COLL_DOCS, COLL_EXPENSES, COLL_EXPENSE_LISTS, COLL_GOALS, COLL_LOANS, COLL_METRICS, COLL_MOVEMENTS, COLL_PAYMENTS, COLL_SETTINGS};
 use mongodb::Database;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -61,6 +61,7 @@ fn apply(data: &mut Snapshot, coll: &str, item: serde_json::Value) -> Result<(),
         COLL_EXPENSES => model::upsert(&mut data.expenses, serde_json::from_value(item).map_err(|e| e.to_string())?),
         COLL_PAYMENTS => model::upsert(&mut data.payments, serde_json::from_value(item).map_err(|e| e.to_string())?),
         COLL_EXPENSE_LISTS => model::upsert(&mut data.expense_lists, serde_json::from_value(item).map_err(|e| e.to_string())?),
+        COLL_LOANS => model::upsert(&mut data.loans, serde_json::from_value(item).map_err(|e| e.to_string())?),
         other => return Err(format!("colección desconocida: {other}")),
     }
     Ok(())
@@ -209,6 +210,7 @@ impl Core {
             db::push(&d, COLL_EXPENSES, &model::to_push(&merged.expenses, &r.expenses, u)).await?;
             db::push(&d, COLL_PAYMENTS, &model::to_push(&merged.payments, &r.payments, u)).await?;
             db::push(&d, COLL_EXPENSE_LISTS, &model::to_push(&merged.expense_lists, &r.expense_lists, u)).await?;
+            db::push(&d, COLL_LOANS, &model::to_push(&merged.loans, &r.loans, u)).await?;
             // Documentos y métricas: al final (si fallan, lo propio ya quedó arriba) y en un solo sentido.
             let docs = db::mirror(&d, COLL_DOCS, &merged.documents).await?;
             let metrics = db::mirror(&d, COLL_METRICS, &merged.metrics).await?;

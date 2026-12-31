@@ -31,6 +31,11 @@ Tus ahorros en un solo lugar: cajas de ahorro, plazos fijos e inversiones en pes
   - **Métricas** del año (total, promedio por mes, mes más caro y más barato, gráfico mes a mes de pesos y dólares, por tipo, por tarjeta o cuenta, automático o manual, fijos o eventuales, los que más pesan) y el **histórico por mes**.
   - Puede traer el **histórico de las tarjetas**: las compras viejas, una por una, en el mes de su resumen. Cuentan en los totales y en las métricas, pero no ensucian la lista de gastos fijos.
   - **Resúmenes de las tarjetas** del mes: total, mínimo, **cuánto se pagó**, **cuánto quedó sin pagar**, el interés que cobraron y si se pagó entero, en parte, tarde o menos del mínimo.
+- **Préstamos** (pestaña aparte): en **pesos, dólares o UI** (Unidades Indexadas). Se carga para qué fue, el banco, cuánto se pidió, cuánto es la cuota, cuántas son, desde qué mes, qué día vencen y si se debitan solas o se pagan a mano. El resto lo calcula la app:
+  - La **cuota que viene** en pesos, cuántas van **pagas**, cuántas **quedan** y cuándo termina, con una tira que tiene una casilla por cuota.
+  - Los **intereses**, lo que se devuelve en total, lo pagado y lo que falta. En UI separa lo que cobra el banco de lo que subió la UI.
+  - El valor de **cada cuota, mes a mes**. La UI y el dólar de cada día desde 2024 vienen adentro de la app (fuente: INE y Banco Central del Uruguay) y se ponen al día en cada versión; la UI que todavía no se publicó se estima y se marca con «~».
+  - Cada cuota aparece sola en **Gastos**, en su mes. Si ya estaba cargada como gasto fijo, ese gasto deja de contar mientras dura el préstamo, sin borrarse.
 - **Documentos** (pestaña aparte): recibos de sueldo, resúmenes de tarjeta, estados de la AFAP y comprobantes, por año, con buscador por mes, lugar o monto y un botón para **abrir cada archivo** (PDF, foto o planilla).
   - Arriba, las métricas de cada sección: lo cobrado por año y su promedio por mes; los gastos con tarjeta por mes, por tipo y por tarjeta, con intereses y comisiones, y lo que se pagó y lo que quedó debiendo de cada mes; y el saldo de la AFAP por semestre, con aportes y rentabilidad.
   - Es de **solo lectura**: los documentos los carga un programa aparte (ver [Documentos](#documentos)). Cada archivo se baja la primera vez que se abre y queda en la PC.
@@ -82,7 +87,7 @@ cd src-tauri && cargo test    # modelo, mezcla, URI y lectura de Mongo
 
 ## Configurar la base
 
-AlphaSavings guarda todo en una base MongoDB llamada `ahorros` (por ejemplo un cluster gratis de [MongoDB Atlas](https://www.mongodb.com/atlas)), con siete colecciones: `cuentas`, `movimientos`, `metas`, `ajustes` (un solo documento `app` con el fondo de emergencia), `gastos`, `gastos_pagos` (lo marcado en cada mes, con `_id` = `<gasto>:<AAAA-MM>`) y `gastos_listas` (un documento `listas` con los tipos y las tarjetas). Un documento por cosa, con `_id` igual a su `id`.
+AlphaSavings guarda todo en una base MongoDB llamada `ahorros` (por ejemplo un cluster gratis de [MongoDB Atlas](https://www.mongodb.com/atlas)), con ocho colecciones: `cuentas`, `movimientos`, `metas`, `ajustes` (un solo documento `app` con el fondo de emergencia), `gastos`, `gastos_pagos` (lo marcado en cada mes, con `_id` = `<gasto>:<AAAA-MM>`), `gastos_listas` (un documento `listas` con los tipos y las tarjetas) y `prestamos` (lo pagado de cada cuota va en `gastos_pagos`, con `expenseId` = `prestamo:<id>`). Un documento por cosa, con `_id` igual a su `id`.
 
 1. Abrí **Ajustes → Conexión con la base**.
 2. Pegá tu URI, por ejemplo `mongodb+srv://<usuario>:<contraseña>@<cluster>.mongodb.net/`. La contraseña se ve tapada; tocá el ojo para verla.

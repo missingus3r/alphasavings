@@ -140,6 +140,59 @@ export interface Expense {
   note: string;
   /** "tarjetas": un movimiento del histórico de las tarjetas (lo carga un programa aparte). Los de siempre no lo traen. */
   source?: string;
+  /** Solo en la cuota de un préstamo (`loans.ts` la arma en el momento; nunca se guarda en `gastos`). */
+  loan?: LoanLink;
+  createdAt: number;
+  updatedAt: number;
+  deleted: boolean;
+  [extra: string]: unknown;
+}
+
+/** Lo que Gastos necesita saber del préstamo de una cuota. */
+export interface LoanLink {
+  id: string;
+  count: number;
+  /** Meses con el monto estimado (la UI de ese día todavía no se publicó). */
+  estimated: string[];
+  /** Hasta qué mes ya estaba pago al cargarlo ("AAAA-MM"). */
+  settledUntil: string | null;
+}
+
+export type LoanCurrency = Currency | "UI";
+
+/**
+ * Un préstamo (colección `prestamos`). Los montos van en su moneda. Lo que pasó con cada cuota (pagada con tal monto,
+ * o no se pagó) va en `gastos_pagos`, con `expenseId` = "prestamo:<id>".
+ */
+export interface Loan {
+  id: string;
+  /** Para qué fue. */
+  purpose: string;
+  bank: string;
+  currency: LoanCurrency;
+  /** Mes en que se pidió ("AAAA-MM"). */
+  taken: string;
+  /** Mes de la primera cuota. */
+  first: string;
+  /** Cuántas cuotas son. */
+  count: number;
+  /** Cuánto es cada cuota. */
+  installment: number;
+  /** Total pedido; null = no se sabe. */
+  principal: number | null;
+  /** Día del mes en que vence (31 = el último). */
+  day: number;
+  /** true = débito automático; false = se paga a mano. */
+  auto: boolean;
+  /** Tarjeta o cuenta con la que se paga; vacío = el banco del préstamo. */
+  paidWith: string;
+  /** Cuotas que ya estaban pagas al cargarlo (en los automáticos no hace falta: 0). */
+  alreadyPaid: number;
+  /** Cuánto se estima que sube la UI por año, en %. null = lo que subió en los últimos 12 meses. */
+  uiYearly: number | null;
+  /** Gasto fijo que este préstamo reemplaza en Gastos (deja de contar en los meses del préstamo; no se borra). */
+  replaces: string | null;
+  note: string;
   createdAt: number;
   updatedAt: number;
   deleted: boolean;
@@ -244,6 +297,7 @@ export interface Snapshot {
   expenses?: Expense[];
   payments?: Payment[];
   expenseLists?: ExpenseLists[];
+  loans?: Loan[];
   documents?: Doc[];
   metrics?: Metric[];
 }

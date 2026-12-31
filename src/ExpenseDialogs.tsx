@@ -4,6 +4,7 @@ import * as c from "./calc";
 import { field, Modal, Seg } from "./Dialogs";
 import * as x from "./expenses";
 import { money, other } from "./Home";
+import { asExpense, loanIdOf, numberIn } from "./loans";
 import type { Currency, ExpenseFreq } from "./model";
 import {
   addListItem, clearPayment, data, deleteExpense, endExpense, expenseLists, expMonth, removeListItem, saveExpense, setPayment, today, toast, usd,
@@ -15,7 +16,7 @@ import { atOpen, close, open, plain } from "./ui";
  * «Quitar…» muestra una ✕ en cada uno. Si algún gasto usa el que se quita, pregunta antes: esos gastos
  * quedan «Sin tipo» o «Sin definir». Sin `onChange` es solo para administrar la lista.
  */
-function ListPicker(props: { kind: x.ListKind; value?: string; onChange?: (v: string) => void; none: string; placeholder: string }) {
+export function ListPicker(props: { kind: x.ListKind; value?: string; onChange?: (v: string) => void; none: string; placeholder: string }) {
   const [adding, setAdding] = createSignal(false);
   const [text, setText] = createSignal("");
   const [editing, setEditing] = createSignal(!props.onChange);
@@ -91,7 +92,7 @@ export function ExpenseListsDialog() {
 }
 
 /** Mes y año en español ("AAAA-MM"; vacío si `optional` y se elige «Sin fin»). El control nativo sale en inglés. */
-function MonthPick(props: { value: string; onChange: (v: string) => void; optional?: string }) {
+export function MonthPick(props: { value: string; onChange: (v: string) => void; optional?: string }) {
   const parts = () => (x.isMonth(props.value) ? { m: x.monthNum(props.value), y: Number(props.value.slice(0, 4)) } : null);
   const thisYear = () => Number(today().slice(0, 4));
   const set = (m: number | null, y: number) => props.onChange(m ? `${y}-${String(m).padStart(2, "0")}` : "");
@@ -243,9 +244,14 @@ const STATE_LABEL: Record<x.EntryState, string> = {
   paid: "Pagado", auto: "Cobrado automáticamente", due: "Falta pagar", late: "Atrasado", upcoming: "Todavía no se cobró", skipped: "No se pagó este mes",
 };
 
-/** Un gasto en un mes: marcar pagado (con el monto real), que no se pagó, o volver a lo previsto. */
+/** Un gasto (o la cuota de un préstamo) en un mes: marcar pagado (con el monto real), que no se pagó, o volver a lo previsto. */
 export function ExpenseMonthDialog(props: { id: string; month: string }) {
-  const e = atOpen(() => data.expenses?.find((y) => y.id === props.id && !y.deleted));
+  const e = atOpen(() => {
+    const loan = loanIdOf(props.id);
+    if (!loan) return data.expenses?.find((y) => y.id === props.id && !y.deleted);
+    const p = plain(data.loans?.find((y) => y.id === loan && !y.deleted));
+    return p && asExpense(p, today());
+  });
   if (!e) return <Modal title="Gasto">El gasto ya no existe.</Modal>;
   const entry = createMemo(() => x.entryOf(data, e, props.month, today()));
   // Foto al abrir: los campos arrancan con lo marcado (o lo previsto) en ese mes.
@@ -277,7 +283,7 @@ export function ExpenseMonthDialog(props: { id: string; month: string }) {
       title={`${e.name} · ${x.monthLabel(props.month)}`}
       foot={
         <>
-          <button type="button" class="btn ghost" onClick={() => open({ type: "expense", id: e.id }, { type: "expenseMonth", id: e.id, month: props.month })}>Editar el gasto</button>
+          <button type="button" class="btn ghost" onClick={() => open(e.loan ? { type: "loan", id: e.loan.id } : { type: "expense", id: e.id }, { type: "expenseMonth", id: e.id, month: props.month })}>{e.loan ? "Editar el préstamo" : "Editar el gasto"}</button>
           <span class="err">{err()}</span>
           <Show when={entry().payment}><button type="button" class="btn" onClick={reset} title="Borra lo marcado y vuelve al monto previsto">Volver a lo previsto</button></Show>
           <Show when={entry().state !== "skipped"}><button type="button" class="btn" onClick={skip}>No se pagó este mes</button></Show>
@@ -286,8 +292,8 @@ export function ExpenseMonthDialog(props: { id: string; month: string }) {
       }
     >
       <div class="expired-sum exp-sum">
-        <div><small>Previsto</small><b class="num">{e.approx ? "~" : ""}{money(entry().expected.amount, entry().expected.currency)}</b></div>
-        <div><small>Estado</small><b class={`state-${entry().state}`}>{STATE_LABEL[entry().state]}</b></div>
+        <div><small>Previsto</small><b class="num">{e.approx || e.loan?.estimated.includes(props.month) ? "~" : ""}{money(entry().expected.amount, entry().expected.currency)}</b></div>
+        <div><small>Estado</small><b class={`state-${entry().state}`}>{entry().state === "auto" && !e.auto ? "Ya estaba paga" : STATE_LABEL[entry().state]}</b><Show when={e.loan}><small>{numberIn(e, props.month)}</small></Show></div>
         <div><small>Se paga</small><b>{e.auto ? "Automático" : "Manual"}</b><small>{x.paidWithOf(e)}{e.day ? `, día ${e.day}` : ""}</small></div>
       </div>
       <Show when={entry().payment?.status === "PAID"}>

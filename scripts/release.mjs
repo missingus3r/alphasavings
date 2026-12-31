@@ -6,7 +6,8 @@
 //   node scripts/release.mjs --major      → 0.3.0 → 1.0.0
 //   node scripts/release.mjs --misma      → rebuilds the current version without bumping it
 //
-// Steps: 1) bumps `version` in package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml and Cargo.lock;
+// Steps: 1) bumps `version` in package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml and Cargo.lock, and
+// brings src/cotizaciones.json (UI and dollar values shipped inside the app) up to date;
 // 2) commit "Versión X" (only those files) and annotated tag vX; 3) builds; 4) installs
 // (scripts/install.mjs); 5) publishes it (app-versions: pushes main and the tag by name, never --all or --tags, and
 // writes the version in the versions repo, so the other computer updates itself). Before step 1 it asks
@@ -63,11 +64,25 @@ const conf = path.join(repo, "src-tauri", "tauri.conf.json");
 const current = JSON.parse(fs.readFileSync(conf, "utf8")).version;
 const version = kind ? bumpVersion(current, kind) : current;
 
+/** The UI and dollar values, up to the last day published. Without internet, the ones already there stay. */
+function freshQuotes(old) {
+  try {
+    const text = execFileSync(process.execPath, [path.join(repo, "scripts", "cotizaciones.mjs"), "--stdout"], { encoding: "utf8", timeout: 90_000 });
+    const [a, b] = [JSON.parse(old), JSON.parse(text)];
+    if (b.ui.values.length >= a.ui.values.length && b.usd.values.length >= a.usd.values.length) return text;
+    console.log("Los valores de la UI bajados son menos que los que ya había: quedan los de antes.");
+  } catch (e) {
+    console.log(`No se pudieron poner al día los valores de la UI y el dólar: quedan los de antes (${e.message ?? e}).`);
+  }
+  return old;
+}
+
 const FILES = {
   "package.json": (s) => s.replace(/("version":\s*")[^"]+(")/, `$1${version}$2`),
   "src-tauri/tauri.conf.json": (s) => s.replace(/("version":\s*")[^"]+(")/, `$1${version}$2`),
   "src-tauri/Cargo.toml": (s) => s.replace(/^(version\s*=\s*")[^"]+(")/m, `$1${version}$2`),
   "src-tauri/Cargo.lock": (s) => s.replace(/(name = "alphasavings"\r?\nversion = ")[^"]+(")/, `$1${version}$2`),
+  "src/cotizaciones.json": freshQuotes,
 };
 const backup = {};
 let bumped = false;

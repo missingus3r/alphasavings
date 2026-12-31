@@ -5,6 +5,7 @@ import { Documents } from "./DocumentsPage";
 import { Expenses } from "./ExpensesPage";
 import { Home } from "./Home";
 import { HomeClassic } from "./HomeClassic";
+import { Loans } from "./LoansPage";
 import { Settings } from "./Settings";
 import { classicHome, data, page, ready, setData, start, status, toasts } from "./store";
 import { applyTheme, savedTheme } from "./themes";
@@ -42,6 +43,7 @@ function App() {
           <Switch fallback={<Settings />}>
             <Match when={page() === "home"}><Show when={classicHome()} fallback={<Home />}><HomeClassic /></Show></Match>
             <Match when={page() === "expenses"}><Expenses /></Match>
+            <Match when={page() === "loans"}><Loans /></Match>
             <Match when={page() === "documents"}><Documents /></Match>
           </Switch>
         </Show>

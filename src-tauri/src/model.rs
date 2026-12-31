@@ -20,6 +20,8 @@ pub const COLL_EXPENSES: &str = "gastos";
 pub const COLL_PAYMENTS: &str = "gastos_pagos";
 /// Las listas de tipos y de tarjetas o cuentas de Gastos: un solo documento, `_id` = "listas".
 pub const COLL_EXPENSE_LISTS: &str = "gastos_listas";
+/// Préstamos. Lo pagado de cada cuota va en `gastos_pagos`, con `expenseId` = "prestamo:<id>".
+pub const COLL_LOANS: &str = "prestamos";
 pub const EXPENSE_LISTS_ID: &str = "listas";
 /// Documentos (recibos, resúmenes de tarjeta…). Los carga un programa aparte: la app los lee y nunca los sube.
 pub const COLL_DOCS: &str = "documentos";
@@ -281,6 +283,60 @@ pub struct ExpenseLists {
     pub extra: Map<String, Value>,
 }
 
+/// Un préstamo: los montos van en su moneda ("UYU", "USD" o "UI"). Cuánto es en pesos lo calcula la interfaz.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Loan {
+    pub id: String,
+    /// Para qué fue.
+    #[serde(default)]
+    pub purpose: String,
+    #[serde(default)]
+    pub bank: String,
+    #[serde(default = "uyu")]
+    pub currency: String,
+    /// Mes en que se pidió y mes de la primera cuota ("AAAA-MM").
+    #[serde(default)]
+    pub taken: String,
+    #[serde(default)]
+    pub first: String,
+    /// Cuántas cuotas son y cuánto es cada una.
+    #[serde(default)]
+    pub count: i64,
+    #[serde(default)]
+    pub installment: f64,
+    /// Total pedido (`None` = no se sabe).
+    #[serde(default)]
+    pub principal: Option<f64>,
+    /// Día del mes en que vence.
+    #[serde(default = "first_day")]
+    pub day: i64,
+    /// true = débito automático.
+    #[serde(default)]
+    pub auto: bool,
+    #[serde(default)]
+    pub paid_with: String,
+    /// Cuotas que ya estaban pagas al cargarlo.
+    #[serde(default)]
+    pub already_paid: i64,
+    /// Cuánto se estima que sube la UI por año, en % (`None` = lo de los últimos 12 meses).
+    #[serde(default)]
+    pub ui_yearly: Option<f64>,
+    /// Gasto fijo que deja de contar en los meses del préstamo.
+    #[serde(default)]
+    pub replaces: Option<String>,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
 /// Un monto de un documento: «Líquido», «Total a pagar»…
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -354,6 +410,9 @@ pub struct Metric {
 fn lists_id() -> String {
     EXPENSE_LISTS_ID.into()
 }
+fn first_day() -> i64 {
+    1
+}
 fn monthly() -> String {
     "MONTHLY".into()
 }
@@ -380,6 +439,7 @@ synced!(Settings);
 synced!(Expense);
 synced!(Payment);
 synced!(ExpenseLists);
+synced!(Loan);
 synced!(Doc);
 synced!(Metric);
 
@@ -400,6 +460,8 @@ pub struct Snapshot {
     pub payments: Vec<Payment>,
     #[serde(default)]
     pub expense_lists: Vec<ExpenseLists>,
+    #[serde(default)]
+    pub loans: Vec<Loan>,
     /// Copia de lo que hay en Mongo (solo de lectura, ver `COLL_DOCS`).
     #[serde(default)]
     pub documents: Vec<Doc>,
@@ -429,6 +491,7 @@ pub fn merge(local: &Snapshot, remote: &Snapshot) -> Snapshot {
         expenses: merge_lists(&local.expenses, &remote.expenses),
         payments: merge_lists(&local.payments, &remote.payments),
         expense_lists: merge_lists(&local.expense_lists, &remote.expense_lists),
+        loans: merge_lists(&local.loans, &remote.loans),
         // No se mezclan: `Core::sync` los copia de Mongo cuando cambian.
         documents: local.documents.clone(),
         metrics: local.metrics.clone(),
@@ -531,6 +594,16 @@ mod tests {
         assert!(s.expenses.is_empty() && s.payments.is_empty() && s.expense_lists.is_empty());
         let l: ExpenseLists = serde_json::from_value(serde_json::json!({ "categories": ["IA"], "paidWith": ["PayPal"] })).unwrap();
         assert_eq!((l.id.as_str(), l.paid_with.clone()), ("listas", vec!["PayPal".to_string()]));
+    }
+
+    #[test]
+    fn loans_defaults_and_extra_fields() {
+        // Un archivo de la 0.8.0 (sin préstamos) se sigue leyendo.
+        assert!(serde_json::from_value::<Snapshot>(serde_json::json!({ "accounts": [] })).unwrap().loans.is_empty());
+        let l: Loan = serde_json::from_value(serde_json::json!({ "id": "p", "currency": "UI", "first": "2025-01", "count": 36, "installment": 1000.5, "day": 3, "auto": true, "futuro": 1 })).unwrap();
+        assert_eq!((l.currency.as_str(), l.count, l.installment, l.day, l.auto, l.principal, l.already_paid), ("UI", 36, 1000.5, 3, true, None, 0));
+        let back = serde_json::to_value(&l).unwrap();
+        assert_eq!((back["futuro"].clone(), back["principal"].clone(), back["alreadyPaid"].clone()), (Value::from(1), Value::Null, Value::from(0)));
     }
 
     #[test]

@@ -1,14 +1,15 @@
 // Estado de la interfaz. Los datos viven en Rust (copia local + sync con Mongo); acá se piden y se editan.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createSignal, createStore, reconcile } from "solid-js";
+import { createMemo, createRoot, createSignal, createStore, reconcile } from "solid-js";
 import { dateLabel, todayIso } from "./calc";
 import { byOrder, byPriority, canEditMovement, isClosed, resolveWrites, type ResolveAction, type Write } from "./calc";
 import { type ListKind, listsDoc, listsOf, listWith, monthOf, paymentId, usersOf, withPrice } from "./expenses";
-import type { Account, AccountKind, Currency, Doc, Expense, ExpenseFreq, ExpenseLists, Goal, GoalSplit, Holding, Metric, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
+import type { Account, AccountKind, Currency, Doc, Expense, ExpenseFreq, ExpenseLists, Goal, GoalSplit, Holding, Loan, Metric, Movement, MovementKind, Payment, PaymentStatus, Settings, Snapshot, SyncStatus } from "./model";
+import { expenseId } from "./loans";
 import { configOf } from "./model";
 
-export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [], expenses: [], payments: [], expenseLists: [] });
+export const [data, setData] = createStore<Snapshot>({ accounts: [], movements: [], goals: [], settings: [], expenses: [], payments: [], expenseLists: [], loans: [] });
 /**
  * Documentos y métricas: solo se leen, así que van en señales comunes y no en el store (son miles de campos, y
  * seguirlos uno por uno es el aviso HUGE_FAN_IN). Cambian solo si cambió la cantidad o algún `updatedAt`.
@@ -26,9 +27,10 @@ function receive({ documents: docs, metrics: nums, ...rest }: Snapshot) {
 export const config = () => configOf(data);
 export const [status, setStatus] = createSignal<SyncStatus>({ state: "idle", at: 0, reason: null });
 export const [ready, setReady] = createSignal(false);
-export const [page, setPage] = createSignal<"home" | "expenses" | "documents" | "settings">("home");
+export const [page, setPage] = createSignal<"home" | "expenses" | "loans" | "documents" | "settings">("home");
 export const [now, setNow] = createSignal(Date.now());
-export const today = () => todayIso(new Date(now()));
+/** Memo: `now` cambia cada 30 s, y lo que depende del día se recalcula recién al cambiar la fecha. */
+export const today = createRoot(() => createMemo(() => todayIso(new Date(now()))));
 // ---- Preferencias de esta PC (no viajan): ocultar montos, cuentas compactas y secciones plegadas.
 const pref = (k: string) => localStorage.getItem(`alphasavings.${k}`) === "1";
 function prefSignal(k: string) {
@@ -109,7 +111,7 @@ async function refreshRate(force = false) {
 const uuid = () => crypto.randomUUID();
 const stamp = () => Date.now();
 
-async function put(coll: "cuentas" | "movimientos" | "metas" | "ajustes" | "gastos" | "gastos_pagos" | "gastos_listas", item: Account | Movement | Goal | Settings | Expense | Payment | ExpenseLists) {
+async function put(coll: "cuentas" | "movimientos" | "metas" | "ajustes" | "gastos" | "gastos_pagos" | "gastos_listas" | "prestamos", item: Account | Movement | Goal | Settings | Expense | Payment | ExpenseLists | Loan) {
   try {
     const s = await invoke<Snapshot>("put", { coll, item });
     receive(s);
@@ -372,6 +374,33 @@ export async function deleteExpense(id: string) {
 export async function endExpense(id: string, until: string | null) {
   const e = data.expenses?.find((x) => x.id === id);
   if (e) await put("gastos", { ...JSON.parse(JSON.stringify(e)), until, updatedAt: stamp() });
+}
+
+// ---- Préstamos (sus cuotas aparecen solas en Gastos: ver `withLoans` en `loans.ts`).
+
+export type LoanForm = Omit<Loan, "id" | "createdAt" | "updatedAt" | "deleted">;
+
+export async function saveLoan(id: string | null, f: LoanForm) {
+  const old = id ? data.loans?.find((p) => p.id === id) : undefined;
+  const t = stamp();
+  await put("prestamos", { ...(old ? JSON.parse(JSON.stringify(old)) : { id: uuid(), createdAt: t, deleted: false }), ...f, updatedAt: t } as Loan);
+}
+
+/** Borra el préstamo y lo marcado en sus cuotas, todo de una vez. */
+export async function deleteLoan(id: string) {
+  const p = data.loans?.find((x) => x.id === id);
+  if (!p) return;
+  const t = stamp();
+  const gone = (x: object) => ({ ...JSON.parse(JSON.stringify(x)), deleted: true, updatedAt: t });
+  const items = [
+    ...(data.payments ?? []).filter((x) => x.expenseId === expenseId(id) && !x.deleted).map((x) => ({ coll: "gastos_pagos", item: gone(x) })),
+    { coll: "prestamos", item: gone(p) },
+  ];
+  try {
+    receive(await invoke<Snapshot>("put_many", { items }));
+  } catch (e) {
+    toast(`No se pudo guardar: ${e}`, "error");
+  }
 }
 
 /** Marca lo que pasó con un gasto en un mes: pagado (con el monto real) o que no se pagó. */
